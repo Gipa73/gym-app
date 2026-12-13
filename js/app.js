@@ -215,7 +215,11 @@
     // "Panca piana 4x8-10 rec 90s (scendere lenti)", "Squat 5 serie da 5 recupero 2'",
     // righe di tabella "Panca piana  4  10  90\"" e righe CSV "Panca;4;10;90s;note".
 
-    const SECTION_HEADER_REGEX = /^(settimana|sett\.|week|mese|month|fase|blocco|microciclo|mesociclo|ciclo)\b/i;
+    const SECTION_HEADER_REGEX = /^(settimana|sett\.|week|mese|month|fase|blocco|microciclo|mesociclo|ciclo|protocollo|programma|periodo)\b/i;
+    const MONTH_REGEX = /(gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|protocollo|mese)/i;
+    // Marcatori prodotti dalla lettura dei PDF a tabella
+    const FIELD_SEP = '\u001F';   // riga di tabella: nome␟serie␟recupero␟carico␟note
+    const GROUP_MARK = '\u001E';  // riga con solo testo dentro una tabella (titoli, "Oppure", gruppi)
     const DAY_HEADER_REGEX = /^(giorno|day|allenamento|seduta|workout|sessione|luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica|scheda\s+[a-z0-9]\b)/i;
     const TABLE_HEADER_REGEX = /^(esercizi?o?|exercises?|nome)\b.*\b(serie|sets?|rip|reps?|ripetizioni)\b/i;
     const YOUTUBE_REGEX = /https?:\/\/(?:www\.|m\.)?(?:youtube\.com\/(?:watch\?(?:[^\s]*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})\S*/i;
@@ -243,10 +247,40 @@
         return cells.join(' ');
     }
 
+    function fixParens(str) {
+        const open = (str.match(/\(/g) || []).length, close = (str.match(/\)/g) || []).length;
+        return open > close ? str + ')' : str;
+    }
+
+    // Riga di tabella già divisa in colonne (da PDF)
+    function parseTableRow(line) {
+        const clean = v => (v || '').replace(/\(\s*nota\s*\)/gi, ' ').replace(/\s{2,}/g, ' ').trim();
+        let [name, setsCell, repsCell, restCell, loadCell, notesCell] = line.split(FIELD_SEP).slice(1).map(clean);
+        let sets = '', reps = '';
+        if (repsCell) setsCell = `${setsCell}x${repsCell}`;   // colonne separate "Serie" e "Ripetizioni" 
+        setsCell = setsCell.replace(/\b(colpi|rip(?:etizioni)?|reps?)\b\.?/gi, '').replace(/\s{2,}/g, ' ').trim();
+        let m = setsCell.match(/^(\d+)\s*[x×]\s*(.+)$/i);
+        if (m) {
+            sets = m[1];
+            reps = m[2].replace(/\+\s*\d+\s*[x×]\s*/gi, '+ ').replace(/\bx\s*gamba\b/i, 'per gamba').trim();
+        } else if (/^\d+(\s*-\s*\d+)+/.test(setsCell)) {           // "12-10-8-8" = una serie per numero
+            sets = String(setsCell.match(/\d+/g).length);
+            reps = setsCell.replace(/\s+/g, '');
+        } else if (setsCell) {
+            reps = setsCell;
+        }
+        const load = loadCell.replace(/^(peso|carico)\s*:?\s*/i, '').trim();
+        let notes = notesCell.replace(/^\(\s*/, '').replace(/\s*\)$/, '').trim();
+        name = fixParens(name || 'Esercizio');
+        return { name: name.charAt(0).toUpperCase() + name.slice(1), sets: sets || '3', reps, rest: restCell, load, notes, videoId: '' };
+    }
+
     function parseExerciseLine(rawLine) {
+        if (rawLine.startsWith(FIELD_SEP)) return parseTableRow(rawLine);
         let line = rawLine.trim()
             .replace(/’/g, "'").replace(/[”″]/g, '"')
-            .replace(/^(?:[-•*·▪●►–]+|\d{1,2}[.)])\s+/, ''); // elenchi puntati/numerati
+            .replace(/^(?:[-•*·▪●►–]+|\d{1,2}[.)])\s+/, '') // elenchi puntati/numerati
+            .replace(/\(\s*nota\s*\)/gi, ' ').replace(/\s{2,}/g, ' ');
 
         // 0) Link YouTube nella riga
         let videoId = '';
@@ -302,7 +336,7 @@
         if (!name) name = 'Esercizio';
         name = name.charAt(0).toUpperCase() + name.slice(1);
 
-        return { name, sets: sets || '3', reps, rest, notes, videoId };
+        return { name, sets: sets || '3', reps, rest, load: '', notes, videoId };
     }
 
     function parseWorkoutTextLocally(rawText, isCsv = false) {
@@ -333,9 +367,31 @@
             pending = [];
         };
 
+        let alternativeOf = '';
+        const addExercise = ex => {
+            if (!currentDay) newDay('Giorno 1');
+            if (alternativeOf) {
+                ex.notes = `In alternativa a: ${alternativeOf}` + (ex.notes ? ` · ${ex.notes}` : '');
+                alternativeOf = '';
+            }
+            currentDay.exercises.push(ex);
+        };
+
         lines.forEach(rawLine => {
-            const line = normalizeCells(rawLine, isCsv);
-            if (!/[a-zà-ü]/i.test(line)) return;          // solo numeri/simboli (es. "-----", "1/2")
+            const isTableRow = rawLine.startsWith(FIELD_SEP);
+            const isGroup = rawLine.startsWith(GROUP_MARK);
+            if (isTableRow) {
+                flushPending(false);
+                addExercise(parseExerciseLine(rawLine));
+                return;
+            }
+            const line = isGroup ? rawLine.slice(1).trim() : normalizeCells(rawLine, isCsv);
+            if (!/[a-zà-ü]/i.test(line)) return;
+            if (/^(oppure|in alternativa|o in alternativa)\b[\s:]*$/i.test(line)) {
+                const prev = currentDay && currentDay.exercises[currentDay.exercises.length - 1];
+                if (prev) alternativeOf = prev.name;
+                return;
+            }          // solo numeri/simboli (es. "-----", "1/2")
             if (/^pag(ina)?\.?\s*\d+/i.test(line)) return; // numeri di pagina
             if (TABLE_HEADER_REGEX.test(line)) return;      // intestazione tabella
             if (SECTION_HEADER_REGEX.test(line)) {
@@ -346,10 +402,13 @@
                 newDay(cleanHeader(line));
             } else if (!currentDay && !/\d/.test(line)) {
                 pending.push(line);
+            } else if (/[:?]\s*:?\s*$/.test(line) && !/\d\s*[x×]/i.test(line)) {
+                return;                                     // campi da compilare ("Data di pagamento:")
+            } else if (isGroup && !/\d/.test(line) && line.split(/\s+/).length <= 3) {
+                newDay(cleanHeader(line));                  // gruppo nella tabella ("Addome", "Polpacci")
             } else {
                 flushPending(false);
-                if (!currentDay) newDay('Giorno 1');
-                currentDay.exercises.push(parseExerciseLine(line));
+                addExercise(parseExerciseLine(line));
             }
         });
         flushPending(true);
@@ -372,7 +431,8 @@
                             sets: String(ex?.sets || '3'),
                             reps: String(ex?.reps || ''),
                             rest: String(ex?.rest || ''),
-                            notes: String(ex?.notes || ''),
+                            load: String(ex?.load || ''),
+                        notes: String(ex?.notes || ''),
                             videoId: String(ex?.videoId || '')
                         }))
                     }))
@@ -395,7 +455,11 @@
             saveProgress();
             saveSectionsToStorage(sections);
             loadSavedBtn.classList.remove('hidden');
-            renderSections(sections, 0, 0);
+            // Schede mensili/protocolli: apre l'ultimo, cioè quello in corso
+            const chronological = sections.length > 1 && sections.every(sec => MONTH_REGEX.test(sec.sectionName));
+            const start = chronological ? sections.length - 1 : 0;
+            renderSections(sections, start, 0);
+            if (chronological) savePosition();
         } catch (err) {
             console.error(err);
             showMessage(err.message, true);
@@ -479,6 +543,7 @@
             const meta = [];
             meta.push(`<span><i class="fas fa-layer-group text-gym-gold mr-1"></i> ${escapeHtml(ex.sets)} serie</span>`);
             if (repsLabel) meta.push(`<span><i class="fas fa-redo text-gym-gold mr-1"></i> ${escapeHtml(repsLabel)}</span>`);
+            if (ex.load) meta.push(`<span><i class="fas fa-weight-hanging text-gym-gold mr-1"></i> ${escapeHtml(ex.load)}</span>`);
             if (ex.rest) meta.push(`<span><i class="fas fa-hourglass-half text-gym-gold mr-1"></i> ${escapeHtml(formatRestLabel(ex.rest))}</span>`);
 
             const videoBtnHtml = ex.videoId
@@ -576,15 +641,85 @@
     closeSidebarBtn.onclick = closeSidebar;
     sidebarOverlay.onclick = closeSidebar;
 
-    // --- PDF: ricostruisce le righe usando la posizione del testo nella pagina ---
+    // --- PDF ---
+    // Ricostruisce le righe dalla posizione del testo. Se trova l'intestazione di una tabella
+    // ("Serie e ripetizioni | Recupero | Carico | Note") assegna ogni testo alla sua colonna.
+    // Le righe barrate vengono scartate.
+
+    function mulMatrix(a, b) {
+        return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3],
+            a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
+    }
+
+    // Linee orizzontali disegnate nella pagina (sottolineature, barrature)
+    async function getHorizontalLines(page) {
+        const lines = [];
+        try {
+            const O = pdfjsLib.OPS;
+            const ol = await page.getOperatorList();
+            let ctm = [1, 0, 0, 1, 0, 0];
+            const stack = [];
+            const pt = (x, y) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]];
+            const addSeg = (a, b) => {
+                if (Math.abs(a[1] - b[1]) < 0.6 && Math.abs(a[0] - b[0]) > 2) {
+                    lines.push({ x1: Math.min(a[0], b[0]), x2: Math.max(a[0], b[0]), y: (a[1] + b[1]) / 2 });
+                }
+            };
+            for (let i = 0; i < ol.fnArray.length; i++) {
+                const fn = ol.fnArray[i], args = ol.argsArray[i];
+                if (fn === O.save) stack.push(ctm);
+                else if (fn === O.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+                else if (fn === O.transform) ctm = mulMatrix(ctm, args);
+                else if (fn === O.constructPath) {
+                    const [ops, c] = args;
+                    let k = 0, cur = null;
+                    for (const op of ops) {
+                        if (op === O.moveTo) { cur = pt(c[k], c[k + 1]); k += 2; }
+                        else if (op === O.lineTo) { const nx = pt(c[k], c[k + 1]); if (cur) addSeg(cur, nx); cur = nx; k += 2; }
+                        else if (op === O.rectangle) {
+                            const [x, y, w, h] = c.slice(k, k + 4); k += 4;
+                            const a = pt(x, y), b = pt(x + w, y + h);
+                            if (Math.abs(a[1] - b[1]) < 2.5) addSeg([a[0], (a[1] + b[1]) / 2], [b[0], (a[1] + b[1]) / 2]);
+                        }
+                        else if (op === O.curveTo) k += 6;
+                        else if (op === O.curveTo2 || op === O.curveTo3) k += 4;
+                    }
+                }
+            }
+        } catch (e) { console.warn('Analisi linee PDF non riuscita:', e); }
+        return lines;
+    }
+
+    function isStruck(item, lines) {
+        if (!item.w) return false;
+        return lines.some(l => {
+            if (l.y < item.y + item.h * 0.15 || l.y > item.y + item.h * 0.75) return false;
+            const overlap = Math.min(l.x2, item.x + item.w) - Math.max(l.x1, item.x);
+            return overlap > item.w * 0.5;
+        });
+    }
+
     async function extractPdfText(arrayBuffer) {
         if (typeof pdfjsLib === 'undefined') throw new Error('Lettore PDF non disponibile. Ricarica la pagina.');
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
         const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
         const out = [];
+        let cols = null; // posizioni x delle colonne della tabella
+
+        const joinItems = items => {
+            let text = '', prevEnd = null;
+            items.forEach(it => {
+                if (prevEnd !== null && it.x - prevEnd > 1 && !/\s$/.test(text) && !/^\s/.test(it.str)) text += ' ';
+                text += it.str;
+                prevEnd = it.x + it.w;
+            });
+            return text.replace(/\s{2,}/g, ' ').trim();
+        };
+
         for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
             const page = await pdf.getPage(pageNum);
             const content = await page.getTextContent();
+            const hLines = await getHorizontalLines(page);
             const rows = [];
             content.items.forEach(item => {
                 if (!item.str || !item.str.trim()) return;
@@ -592,24 +727,57 @@
                 const h = Math.abs(item.transform[3]) || item.height || 10;
                 let row = rows.find(r => Math.abs(r.y - y) < Math.max(2, h * 0.5));
                 if (!row) { row = { y, items: [] }; rows.push(row); }
-                row.items.push({ x, w: item.width || 0, str: item.str });
+                const it = { x, y, h, w: item.width || 0, str: item.str };
+                it.struck = isStruck(it, hLines);
+                row.items.push(it);
             });
             rows.sort((a, b) => b.y - a.y);
+
             rows.forEach(row => {
-                row.items.sort((a, b) => a.x - b.x);
-                let text = '', prevEnd = null;
-                row.items.forEach(it => {
-                    if (prevEnd !== null) {
-                        const gap = it.x - prevEnd;
-                        if (gap > 12) text += '\t';               // colonne di una tabella
-                        else if (gap > 1 && !/\s$/.test(text) && !/^\s/.test(it.str)) text += ' ';
-                    }
-                    text += it.str;
-                    prevEnd = it.x + it.w;
+                const items = row.items.sort((a, b) => a.x - b.x);
+                const find = re => items.find(it => re.test(it.str.trim()));
+                const setsHead = find(/^(serie|sets?)\b/i), restHead = find(/^(recupero|rec\.?|riposo|pausa)$/i) || find(/^recupero/i);
+
+                // Intestazione di tabella: memorizza le colonne
+                if (setsHead && restHead) {
+                    const loadHead = find(/^(carico|peso|kg)/i), notesHead = find(/^note/i);
+                    const repsHead = /rip|rep/i.test(setsHead.str) ? null : find(/^(ripetizioni|rip\.?|reps?)$/i);
+                    cols = { sets: setsHead.x, reps: repsHead ? repsHead.x : null, rest: restHead.x, load: loadHead ? loadHead.x : null, notes: notesHead ? notesHead.x : null };
+                    const label = joinItems(items.filter(it => it.x < cols.sets - 4));
+                    if (label && !/^(esercizi?o?|exercises?|nome)\b/i.test(label)) out.push(GROUP_MARK + label);
+                    return;
+                }
+
+                if (!cols) { out.push(joinItems(items)); return; }
+
+                const nameItems = items.filter(it => it.x < cols.sets - 4);
+                if (nameItems.length && nameItems.every(it => it.struck)) return; // riga barrata
+
+                const notesStart = cols.notes ?? (cols.load !== null ? cols.load + (cols.load - cols.rest) * 0.75 : Infinity);
+                const fields = { name: [], sets: [], reps: [], rest: [], load: [], notes: [] };
+                items.forEach(it => {
+                    let f;
+                    if (it.x < cols.sets - 4) f = 'name';
+                    else if (cols.reps !== null && it.x < cols.reps - 4) f = 'sets';
+                    else if (it.x < cols.rest - 4) f = cols.reps !== null ? 'reps' : 'sets';
+                    else if (cols.load !== null && it.x < cols.load - 4) f = 'rest';
+                    else if (cols.load === null && it.x < notesStart - 4) f = 'rest';
+                    else if (cols.load !== null && it.x < notesStart - 4) f = 'load';
+                    else f = 'notes';
+                    fields[f].push(it);
                 });
-                out.push(text.replace(/[ ]{2,}/g, ' ').trim());
+                const txt = {};
+                Object.keys(fields).forEach(k => {
+                    const t = joinItems(fields[k]);
+                    txt[k] = /[a-z0-9à-ü]/i.test(t) ? t : '';
+                });
+                const loadValue = txt.load.replace(/^(peso|carico)\s*:?\s*/i, '');
+                if (!txt.sets && !txt.reps && !txt.rest && !loadValue && !txt.notes) {
+                    if (txt.name) out.push(GROUP_MARK + txt.name);
+                    return;
+                }
+                out.push(FIELD_SEP + [txt.name, txt.sets, txt.reps, txt.rest, txt.load, txt.notes].join(FIELD_SEP));
             });
-            out.push('');
         }
         return out.join('\n');
     }
@@ -728,9 +896,10 @@ Stacchi 5x3 rec 3 min (usa cintura)
             location.reload();
         });
         window.addEventListener('load', () => {
-            navigator.serviceWorker.register('sw.js').then(reg => {
+            navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
                 const offerUpdate = worker => {
                     show(updateBanner);
+                    updateBanner.querySelector('span').textContent = 'Nuova versione disponibile.';
                     updateBtn.onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });
                 };
                 if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
@@ -744,6 +913,16 @@ Stacchi 5x3 rec 3 min (usa cintura)
             }).catch(err => console.warn('Service worker non registrato:', err));
         });
     }
+
+    // --- VERSIONE E COPYRIGHT ---
+    const APP_VERSION = self.APP_VERSION || '';
+    const yearNow = String(new Date().getFullYear());
+    const startYear = self.APP_COPYRIGHT_YEAR || yearNow;
+    const years = startYear < yearNow ? `${startYear}–${yearNow}` : startYear;
+    document.querySelectorAll('.app-credits').forEach(el => {
+        el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymAI')}. Tutti i diritti riservati.</p>`
+            + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '');
+    });
 
     // --- AVVIO: riapre direttamente l'ultima scheda ---
     const saved = loadSectionsFromStorage();

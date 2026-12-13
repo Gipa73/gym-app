@@ -17,7 +17,8 @@ Per provarla sul computer: `python3 -m http.server 8000` dentro la cartella, poi
 - **iPhone / Safari**: Condividi → "Aggiungi alla schermata Home" (il pulsante "Installa" mostra le istruzioni)
 
 ## Aggiornarla
-Dopo aver modificato un file, aumenta `CACHE_VERSION` in `sw.js` (es. `gymai-v3`).
+Dopo aver modificato un file, aumenta `APP_VERSION` in `js/version.js` (es. da `1.3.0` a `1.3.1`).
+Lì trovi anche anno e titolare del copyright mostrati nell'app.
 Chi ha già l'app vedrà il banner "Nuova versione disponibile".
 
 Se modifichi le classi Tailwind in `index.html` o `js/app.js`, devi rigenerare `css/app.css`

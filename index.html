@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="vendor/fontawesome/css/fontawesome.min.css">
     <link rel="stylesheet" href="vendor/fontawesome/css/solid.min.css">
     <link rel="stylesheet" href="css/app.css">
+    <script src="js/version.js" defer></script>
     <script src="vendor/pdfjs/pdf.min.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
@@ -50,19 +51,21 @@
 
     <!-- Sidebar Menu per Sezioni (Settimane/Mesi) -->
     <div id="sidebarOverlay" class="fixed inset-0 bg-black bg-opacity-70 z-40 hidden transition-opacity"></div>
-    <div id="sidebar" class="safe-top fixed inset-y-0 left-0 w-64 bg-gym-card border-r border-gym-gold border-opacity-30 z-50 transform -translate-x-full transition-transform duration-300 flex flex-col shadow-gold">
+    <div id="sidebar" class="safe-top-inset fixed inset-y-0 left-0 w-64 bg-gym-card border-r border-gym-gold border-opacity-30 z-50 transform -translate-x-full transition-transform duration-300 flex flex-col shadow-gold">
         <div class="p-5 border-b border-gray-800 flex justify-between items-center bg-gym-dark">
             <h2 class="text-xl font-serif text-gym-gold">Le Tue Schede</h2>
             <button id="closeSidebarBtn" class="text-gray-400 hover:text-white transition p-2" aria-label="Chiudi menu"><i class="fas fa-times text-xl"></i></button>
         </div>
         <div id="sectionsList" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+        <footer class="app-credits p-4 border-t border-gray-800 text-xs text-gray-600 text-center safe-pad-bottom"></footer>
     </div>
 
     <!-- Area Principale -->
     <main class="flex-1 overflow-y-auto relative">
 
         <!-- Schermata Iniziale Upload -->
-        <div id="uploadContainer" class="absolute inset-0 flex flex-col items-center justify-center p-6 fade-in overflow-y-auto">
+        <div id="uploadContainer" class="absolute inset-0 flex flex-col items-center p-6 fade-in overflow-y-auto">
+            <div class="mt-auto"></div>
             <i class="fas fa-dumbbell text-6xl text-gym-gold opacity-50 mb-6"></i>
             <h2 class="text-3xl font-serif mb-2 text-center">Crea la tua scheda</h2>
             <p class="text-gray-400 text-center mb-10 max-w-sm">Carica appunti o un PDF: il testo verrà organizzato automaticamente in una scheda divisa per settimane, giorni ed esercizi.</p>
@@ -86,6 +89,8 @@
             </button>
 
             <p id="messageArea" class="mt-6 text-sm font-bold opacity-0 transition-opacity duration-300 text-center px-4" role="status" aria-live="polite"></p>
+
+            <footer class="app-credits mt-auto pt-10 text-xs text-gray-600 text-center safe-bottom"></footer>
         </div>
 
         <!-- Overlay di elaborazione -->

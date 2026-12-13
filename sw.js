@@ -1,6 +1,7 @@
 /* Service worker GymAI: rende l'app installabile e utilizzabile offline.
-   Quando modifichi un file dell'app, aumenta CACHE_VERSION. */
-const CACHE_VERSION = 'gymai-v2';
+   La versione si cambia in js/version.js. */
+importScripts('js/version.js');
+const CACHE_VERSION = 'gymai-v' + self.APP_VERSION;
 const APP_SHELL = [
     './',
     'css/app.css',
@@ -15,6 +16,7 @@ const APP_SHELL = [
     'icons/maskable-512.png',
     'index.html',
     'js/app.js',
+    'js/version.js',
     'manifest.webmanifest',
     'vendor/fontawesome/css/fontawesome.min.css',
     'vendor/fontawesome/css/solid.min.css',
