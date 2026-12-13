@@ -18,14 +18,15 @@
     const fileInput = $('fileInput'), uploadContainer = $('uploadContainer'), appContainer = $('appContainer'),
         tabsContainer = $('tabsContainer'), routineContainer = $('routineContainer'), routineTitle = $('routineTitle'),
         routineSubtitle = $('routineSubtitle'), demoBtn = $('demoBtn'), resetBtn = $('resetBtn'), messageArea = $('messageArea'),
-        loadingOverlay = $('loadingOverlay'), loadingText = $('loadingText'), videoModal = $('videoModal'), videoFrame = $('videoFrame'),
-        closeVideoBtn = $('closeVideoBtn'), menuBtn = $('menuBtn'), sidebar = $('sidebar'), sidebarOverlay = $('sidebarOverlay'),
+        loadingOverlay = $('loadingOverlay'), loadingText = $('loadingText'),
+        menuBtn = $('menuBtn'), sidebar = $('sidebar'), sidebarOverlay = $('sidebarOverlay'),
         closeSidebarBtn = $('closeSidebarBtn'), sectionsList = $('sectionsList'), loadSavedBtn = $('loadSavedBtn'),
         restTimerBar = $('restTimerBar'), restTimerDisplay = $('restTimerDisplay'), restTimerExName = $('restTimerExName'),
         restTimerProgress = $('restTimerProgress'), restTimerSkip = $('restTimerSkip'), restTimerAdd15 = $('restTimerAdd15'),
         resetDayBtn = $('resetDayBtn'), pasteBtn = $('pasteBtn'), pasteModal = $('pasteModal'), pasteArea = $('pasteArea'),
         confirmPasteBtn = $('confirmPasteBtn'), closePasteBtn = $('closePasteBtn'), installBtn = $('installBtn'),
-        iosModal = $('iosModal'), closeIosBtn = $('closeIosBtn'), updateBanner = $('updateBanner'), updateBtn = $('updateBtn');
+        iosModal = $('iosModal'), closeIosBtn = $('closeIosBtn'), updateBanner = $('updateBanner'), updateBtn = $('updateBtn'),
+        updateText = $('updateText'), updateLaterBtn = $('updateLaterBtn'), supportModal = $('supportModal'), closeSupportBtn = $('closeSupportBtn');
 
     function escapeHtml(str) {
         if (str === undefined || str === null) return '';
@@ -486,6 +487,7 @@
         renderSidebar();
         renderDay();
         requestWakeLock();
+        prefetchLibraryImages();
     }
 
     function renderSidebar() {
@@ -546,26 +548,27 @@
             if (ex.load) meta.push(`<span><i class="fas fa-weight-hanging text-gym-gold mr-1"></i> ${escapeHtml(ex.load)}</span>`);
             if (ex.rest) meta.push(`<span><i class="fas fa-hourglass-half text-gym-gold mr-1"></i> ${escapeHtml(formatRestLabel(ex.rest))}</span>`);
 
-            const videoBtnHtml = ex.videoId
-                ? `<button type="button" class="video-btn w-10 h-10 rounded-full bg-gym-gold bg-opacity-10 flex-shrink-0 flex items-center justify-center text-gym-gold border border-gym-gold border-opacity-30 hover:bg-gym-gold hover:text-black transition duration-300 shadow-gold" aria-label="Guarda video esecuzione"><i class="fas fa-play ml-1"></i></button>`
-                : `<button type="button" class="search-btn w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center text-gray-500 border border-gray-700 hover:text-gym-gold hover:border-gym-gold transition duration-300" aria-label="Cerca video esecuzione"><i class="fas fa-magnifying-glass"></i></button>`;
+            const media = getMediaState(ex);
+            const thumbHtml = media.thumb
+                ? `<button type="button" class="media-open flex-shrink-0 w-16 h-16 rounded-xl overflow-hidden ${media.thumbIsLibrary ? 'bg-white' : 'bg-gray-900'} border border-gray-700 relative" aria-label="Vedi esecuzione di ${escapeHtml(ex.name)}">
+                        <img src="${escapeHtml(media.thumb)}" alt="" loading="lazy" class="w-full h-full ${media.thumbIsLibrary ? 'object-contain' : 'object-cover'}">
+                        ${media.hasVideo ? '<span class="absolute inset-0 flex items-center justify-center bg-black bg-opacity-30 text-white"><i class="fas fa-play"></i></span>' : ''}
+                    </button>`
+                : '';
+            const mediaBtnHtml = media.hasVideo && !media.thumb
+                ? `<button type="button" class="media-open w-10 h-10 rounded-full bg-gym-gold bg-opacity-10 flex-shrink-0 flex items-center justify-center text-gym-gold border border-gym-gold border-opacity-30 hover:bg-gym-gold hover:text-black transition duration-300 shadow-gold" aria-label="Guarda video esecuzione"><i class="fas fa-play ml-1"></i></button>`
+                : `<button type="button" class="media-open w-10 h-10 rounded-full flex-shrink-0 flex items-center justify-center text-gray-500 border border-gray-700 hover:text-gym-gold hover:border-gym-gold transition duration-300" aria-label="Foto e video di ${escapeHtml(ex.name)}"><i class="fas fa-photo-film"></i></button>`;
 
-            card.innerHTML = `<div class="flex justify-between items-start gap-3">
-                    <div class="min-w-0">
+            card.innerHTML = `<div class="flex items-start gap-3">
+                    ${thumbHtml}
+                    <div class="min-w-0 flex-1">
                         <h3 class="text-lg font-bold text-white leading-tight break-words">${escapeHtml(ex.name)}</h3>
                         <p class="text-sm text-gray-400 mt-2 flex flex-wrap gap-x-4 gap-y-1">${meta.join('')}</p>
                         ${ex.notes ? `<p class="text-xs text-gym-goldLight italic mt-2 opacity-80"><i class="fas fa-info-circle mr-1"></i> ${escapeHtml(ex.notes)}</p>` : ''}
                     </div>
-                    ${videoBtnHtml}
+                    ${mediaBtnHtml}
                 </div>`;
-
-            const videoBtn = card.querySelector('.video-btn');
-            if (videoBtn) videoBtn.addEventListener('click', () => openVideo(ex.videoId));
-            const searchBtn = card.querySelector('.search-btn');
-            if (searchBtn) searchBtn.addEventListener('click', () => {
-                if (!navigator.onLine) { alertInline(card, 'Serve una connessione per cercare il video.'); return; }
-                window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(ex.name + ' esecuzione')}`, '_blank', 'noopener');
-            });
+            card.querySelectorAll('.media-open').forEach(b => b.addEventListener('click', () => openMedia(ex)));
 
             // Cerchietti delle serie
             const setsContainer = document.createElement('div');
@@ -601,17 +604,6 @@
             dayContainer.appendChild(card);
         });
         routineContainer.appendChild(dayContainer);
-    }
-
-    function alertInline(card, text) {
-        let p = card.querySelector('.inline-alert');
-        if (!p) {
-            p = document.createElement('p');
-            p.className = 'inline-alert text-xs text-red-400 mt-2';
-            card.firstElementChild.firstElementChild.appendChild(p);
-        }
-        p.textContent = text;
-        setTimeout(() => p.remove(), 3000);
     }
 
     function updateCardDone(card, setsContainer) {
@@ -846,20 +838,262 @@ Stacchi 5x3 rec 3 min (usa cintura)
         loadSavedBtn.classList.toggle('hidden', !loadSectionsFromStorage());
     };
 
-    // --- VIDEO ---
-    function openVideo(videoId) {
-        if (!videoId) return;
-        if (!navigator.onLine) { showMessage('Serve una connessione per vedere il video.', true); return; }
-        const isUrl = /^https?:\/\//i.test(videoId);
-        videoFrame.src = isUrl ? videoId : `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&playsinline=1`;
-        show(videoModal);
+    // --- FOTO E VIDEO DEGLI ESERCIZI ---
+    // 1) immagini di riferimento incluse nell'app (riconosciute dal nome)
+    // 2) i tuoi media: foto/video dal telefono o link YouTube, salvati sul dispositivo (IndexedDB)
+
+    const MediaStore = (() => {
+        let dbPromise = null;
+        const open = () => dbPromise || (dbPromise = new Promise((resolve, reject) => {
+            if (!('indexedDB' in window)) { reject(new Error('Archivio non disponibile')); return; }
+            const req = indexedDB.open('gymai-media', 1);
+            req.onupgradeneeded = () => req.result.createObjectStore('media');
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        }));
+        const run = async (mode, fn) => {
+            const db = await open();
+            return new Promise((resolve, reject) => {
+                const tx = db.transaction('media', mode);
+                const req = fn(tx.objectStore('media'));
+                tx.oncomplete = () => resolve(req ? req.result : undefined);
+                tx.onerror = () => reject(tx.error);
+                tx.onabort = () => reject(tx.error || new Error('Salvataggio annullato'));
+            });
+        };
+        return {
+            put: (key, value) => run('readwrite', st => st.put(value, key)),
+            del: key => run('readwrite', st => st.delete(key)),
+            async loadAll() {
+                const db = await open();
+                return new Promise((resolve, reject) => {
+                    const map = new Map();
+                    const req = db.transaction('media').objectStore('media').openCursor();
+                    req.onsuccess = () => {
+                        const c = req.result;
+                        if (c) { map.set(c.key, c.value); c.continue(); } else resolve(map);
+                    };
+                    req.onerror = () => reject(req.error);
+                });
+            }
+        };
+    })();
+
+    let customMedia = new Map();   // chiave (nome normalizzato) -> { kind: 'file'|'youtube', blob, mime, ytId }
+    const objectUrls = new Map();  // chiave -> URL del file
+
+    const lib = self.GymLibrary;
+    const mediaKey = ex => (lib ? lib.normalize(ex.name) : String(ex.name).toLowerCase().trim());
+    const libraryFor = ex => (lib ? lib.findExerciseImages(ex.name) : null);
+
+    function fileUrl(key) {
+        const rec = customMedia.get(key);
+        if (!rec || rec.kind !== 'file' || !rec.blob) return '';
+        if (!objectUrls.has(key)) objectUrls.set(key, URL.createObjectURL(rec.blob));
+        return objectUrls.get(key);
     }
-    closeVideoBtn.onclick = () => { hide(videoModal); videoFrame.src = ''; };
+    function forgetUrl(key) {
+        if (objectUrls.has(key)) { URL.revokeObjectURL(objectUrls.get(key)); objectUrls.delete(key); }
+    }
+
+    function extractYouTubeId(text) {
+        const s = String(text || '').trim();
+        const m = s.match(YOUTUBE_REGEX);
+        if (m) return m[1];
+        return /^[\w-]{11}$/.test(s) ? s : '';
+    }
+
+    // Fonti disponibili per un esercizio, in ordine di priorità
+    function getSources(ex) {
+        const key = mediaKey(ex);
+        const rec = customMedia.get(key);
+        const sources = [];
+        if (rec && rec.kind === 'file') {
+            const isVideo = (rec.mime || '').startsWith('video/');
+            sources.push({ type: isVideo ? 'video' : 'image', label: isVideo ? 'Il tuo video' : 'La tua foto', url: fileUrl(key), custom: true });
+        }
+        if (rec && rec.kind === 'youtube') sources.push({ type: 'youtube', label: 'Il tuo video YouTube', ytId: rec.ytId, custom: true });
+        if (ex.videoId) {
+            const id = extractYouTubeId(ex.videoId) || ex.videoId;
+            if (!rec || rec.ytId !== id) sources.push({ type: 'youtube', label: 'Video della scheda', ytId: id });
+        }
+        const libInfo = libraryFor(ex);
+        if (libInfo) sources.push({ type: 'library', label: 'Esecuzione', images: libInfo.images, muscles: libInfo.muscles });
+        return sources;
+    }
+
+    function getMediaState(ex) {
+        const sources = getSources(ex);
+        const customImage = sources.find(src => src.type === 'image');
+        const library = sources.find(src => src.type === 'library');
+        return {
+            thumb: customImage ? customImage.url : (library ? library.images[0] : ''),
+            thumbIsLibrary: !customImage && !!library,
+            hasVideo: sources.some(src => src.type === 'video' || src.type === 'youtube')
+        };
+    }
+
+    // Modale
+    const mediaModal = $('mediaModal'), mediaTitle = $('mediaTitle'), mediaTabs = $('mediaTabs'), mediaStage = $('mediaStage'),
+        mediaInfo = $('mediaInfo'), mediaFileInput = $('mediaFileInput'), mediaLinkBtn = $('mediaLinkBtn'),
+        mediaLinkForm = $('mediaLinkForm'), mediaLinkInput = $('mediaLinkInput'), mediaLinkSave = $('mediaLinkSave'),
+        mediaSearchBtn = $('mediaSearchBtn'), mediaRemoveBtn = $('mediaRemoveBtn'), mediaMsg = $('mediaMsg'), closeMediaBtn = $('closeMediaBtn');
+    let mediaExercise = null, mediaSourceIndex = 0, flipTimer = null;
+
+    function mediaMessage(text, isError = false) {
+        mediaMsg.textContent = text;
+        mediaMsg.className = `text-xs mt-3 text-center ${isError ? 'text-red-400' : 'text-green-400'}`;
+    }
+
+    function stopStage() {
+        clearInterval(flipTimer); flipTimer = null;
+        mediaStage.querySelectorAll('video').forEach(v => v.pause());
+        mediaStage.innerHTML = '';
+    }
+
+    function renderMedia() {
+        stopStage();
+        const ex = mediaExercise;
+        const sources = getSources(ex);
+        mediaTitle.textContent = ex.name;
+        mediaRemoveBtn.classList.toggle('hidden', !customMedia.has(mediaKey(ex)));
+
+        mediaTabs.innerHTML = '';
+        mediaTabs.classList.toggle('hidden', sources.length <= 1);
+        if (mediaSourceIndex >= sources.length) mediaSourceIndex = 0;
+        sources.forEach((src, i) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = `px-3 py-1 rounded-full text-xs font-bold border transition ${i === mediaSourceIndex ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300 hover:border-gym-gold'}`;
+            b.textContent = src.label;
+            b.onclick = () => { mediaSourceIndex = i; renderMedia(); };
+            mediaTabs.appendChild(b);
+        });
+
+        const src = sources[mediaSourceIndex];
+        mediaInfo.textContent = '';
+        mediaStage.className = 'w-full aspect-video rounded-xl overflow-hidden border border-gym-gold border-opacity-30 flex items-center justify-center relative bg-gray-900';
+
+        if (!src) {
+            mediaStage.innerHTML = `<div class="text-center text-gray-400 text-sm p-6"><i class="fas fa-photo-film text-3xl text-gym-gold opacity-60 mb-3 block"></i>Nessuna immagine per questo esercizio.<br>Aggiungi una foto o un video dal telefono, oppure un link YouTube.</div>`;
+            return;
+        }
+        if (src.type === 'library') {
+            mediaStage.classList.replace('bg-gray-900', 'bg-white');
+            mediaStage.innerHTML = src.images.map((u, i) =>
+                `<img src="${escapeHtml(u)}" alt="${i === 0 ? 'Posizione iniziale' : 'Posizione finale'}" class="absolute inset-0 w-full h-full object-contain transition-opacity duration-500 ${i === 0 ? 'opacity-100' : 'opacity-0'}">`).join('')
+                + `<span class="flip-label absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black bg-opacity-60 text-white text-xs">Inizio</span>`;
+            const imgs = mediaStage.querySelectorAll('img'), label = mediaStage.querySelector('.flip-label');
+            let k = 0;
+            flipTimer = setInterval(() => {
+                k = 1 - k;
+                imgs[0].classList.toggle('opacity-0', k === 1); imgs[0].classList.toggle('opacity-100', k === 0);
+                imgs[1].classList.toggle('opacity-0', k === 0); imgs[1].classList.toggle('opacity-100', k === 1);
+                label.textContent = k === 0 ? 'Inizio' : 'Fine';
+            }, 1200);
+            mediaInfo.innerHTML = (src.muscles.length ? `<i class="fas fa-bullseye text-gym-gold mr-1"></i> Muscoli: <span class="text-white">${escapeHtml(src.muscles.join(', '))}</span><br>` : '')
+                + `<span class="text-gray-500">Immagine indicativa · Free Exercise DB (pubblico dominio)</span>`;
+        } else if (src.type === 'image') {
+            mediaStage.innerHTML = `<img src="${escapeHtml(src.url)}" alt="" class="w-full h-full object-contain">`;
+        } else if (src.type === 'video') {
+            mediaStage.innerHTML = `<video src="${escapeHtml(src.url)}" class="w-full h-full object-contain bg-black" controls playsinline loop autoplay muted></video>`;
+        } else if (src.type === 'youtube') {
+            if (!navigator.onLine) {
+                mediaStage.innerHTML = `<div class="text-center text-gray-400 text-sm p-6"><i class="fas fa-wifi text-3xl text-gym-gold opacity-60 mb-3 block"></i>Serve una connessione per vedere il video YouTube.</div>`;
+            } else {
+                mediaStage.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(src.ytId)}?playsinline=1&rel=0" title="Video esecuzione" frameborder="0" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+            }
+        }
+    }
+
+    function openMedia(ex) {
+        mediaExercise = ex;
+        mediaSourceIndex = 0;
+        mediaMsg.textContent = '';
+        hide(mediaLinkForm);
+        mediaLinkInput.value = '';
+        renderMedia();
+        show(mediaModal);
+    }
+    function closeMedia() {
+        stopStage();
+        hide(mediaModal);
+        mediaExercise = null;
+    }
+    closeMediaBtn.onclick = closeMedia;
+
+    async function saveCustom(record) {
+        const key = mediaKey(mediaExercise);
+        try {
+            await MediaStore.put(key, record);
+            forgetUrl(key);
+            customMedia.set(key, record);
+            mediaSourceIndex = 0;
+            renderMedia();
+            renderDay();
+            mediaMessage('Salvato sul telefono: vale per questo esercizio in tutte le schede.');
+        } catch (e) {
+            console.error(e);
+            mediaMessage(/quota/i.test(String(e && (e.name || e.message))) ? 'Spazio esaurito sul telefono: prova con un video più corto.' : 'Non riesco a salvare il file su questo dispositivo.', true);
+        }
+    }
+
+    mediaFileInput.addEventListener('change', async () => {
+        const file = mediaFileInput.files[0];
+        mediaFileInput.value = '';
+        if (!file || !mediaExercise) return;
+        if (!/^(image|video)\//.test(file.type)) { mediaMessage('Scegli una foto o un video.', true); return; }
+        if (file.size > 200 * 1024 * 1024) { mediaMessage('Il file supera 200 MB: scegline uno più leggero.', true); return; }
+        mediaMessage('Salvataggio in corso...');
+        await saveCustom({ kind: 'file', blob: file, mime: file.type, name: file.name, savedAt: Date.now() });
+    });
+
+    mediaLinkBtn.onclick = () => { mediaLinkForm.classList.toggle('hidden'); mediaLinkForm.classList.toggle('flex'); mediaLinkInput.focus(); };
+    mediaLinkSave.onclick = async () => {
+        const id = extractYouTubeId(mediaLinkInput.value);
+        if (!id) { mediaMessage('Link non valido: incolla un link di YouTube (youtube.com o youtu.be).', true); return; }
+        hide(mediaLinkForm);
+        await saveCustom({ kind: 'youtube', ytId: id, savedAt: Date.now() });
+    };
+    mediaSearchBtn.onclick = () => {
+        if (!mediaExercise) return;
+        if (!navigator.onLine) { mediaMessage('Serve una connessione per cercare su YouTube.', true); return; }
+        window.open(`https://www.youtube.com/results?search_query=${encodeURIComponent(mediaExercise.name + ' esecuzione')}`, '_blank', 'noopener');
+    };
+    mediaRemoveBtn.onclick = async () => {
+        const key = mediaKey(mediaExercise);
+        try {
+            await MediaStore.del(key);
+            forgetUrl(key);
+            customMedia.delete(key);
+            mediaSourceIndex = 0;
+            renderMedia();
+            renderDay();
+            mediaMessage('Rimosso.');
+        } catch (e) { mediaMessage('Non riesco a rimuoverlo.', true); }
+    };
+
+    // Scarica in anticipo le immagini della scheda, così sono disponibili anche offline
+    function prefetchLibraryImages() {
+        if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller || !navigator.onLine) return;
+        const urls = new Set();
+        sectionsData.forEach(sec => sec.days.forEach(d => d.exercises.forEach(ex => {
+            const info = libraryFor(ex);
+            if (info) info.images.forEach(u => urls.add(u));
+        })));
+        const list = [...urls];
+        const next = () => {
+            const u = list.shift();
+            if (!u) return;
+            fetch(u).catch(() => {}).finally(() => setTimeout(next, 50));
+        };
+        setTimeout(next, 1500);
+    }
 
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
-        if (!videoModal.classList.contains('hidden')) closeVideoBtn.onclick();
-        hide(pasteModal); hide(iosModal); closeSidebar();
+        if (!mediaModal.classList.contains('hidden')) closeMedia();
+        hide(pasteModal); hide(iosModal); hide(supportModal); closeSidebar();
     });
 
     // --- INSTALLAZIONE PWA ---
@@ -895,13 +1129,32 @@ Stacchi 5x3 rec 3 min (usa cintura)
             refreshing = true;
             location.reload();
         });
+        // Chiede la versione al nuovo service worker in attesa
+        const askVersion = worker => new Promise(resolve => {
+            try {
+                const ch = new MessageChannel();
+                ch.port1.onmessage = e => resolve(e.data && e.data.version);
+                worker.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
+                setTimeout(() => resolve(''), 1500);
+            } catch (e) { resolve(''); }
+        });
+
+        const offerUpdate = async worker => {
+            const v = await askVersion(worker);
+            updateText.textContent = v
+                ? `È disponibile la versione ${v} (hai la ${APP_VERSION}).`
+                : 'È uscita una nuova versione di GymAI.';
+            show(updateBanner);
+            updateBtn.onclick = () => {
+                updateBtn.disabled = true;
+                updateBtn.textContent = '...';
+                worker.postMessage({ type: 'SKIP_WAITING' });
+            };
+            updateLaterBtn.onclick = () => hide(updateBanner);
+        };
+
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-                const offerUpdate = worker => {
-                    show(updateBanner);
-                    updateBanner.querySelector('span').textContent = 'Nuova versione disponibile.';
-                    updateBtn.onclick = () => worker.postMessage({ type: 'SKIP_WAITING' });
-                };
                 if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
                 reg.addEventListener('updatefound', () => {
                     const nw = reg.installing;
@@ -910,6 +1163,11 @@ Stacchi 5x3 rec 3 min (usa cintura)
                         if (nw.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(nw);
                     });
                 });
+                // Controlla se è uscita una nuova versione: ogni ora e quando si riapre l'app
+                const check = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+                setInterval(check, 60 * 60 * 1000);
+                document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+                window.addEventListener('online', check);
             }).catch(err => console.warn('Service worker non registrato:', err));
         });
     }
@@ -921,18 +1179,63 @@ Stacchi 5x3 rec 3 min (usa cintura)
     const years = startYear < yearNow ? `${startYear}–${yearNow}` : startYear;
     document.querySelectorAll('.app-credits').forEach(el => {
         el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymAI')}. Tutti i diritti riservati.</p>`
-            + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '');
+            + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '')
+            + `<button type="button" class="support-open mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gym-gold border-opacity-50 text-gym-gold font-bold text-xs hover:bg-gym-gold hover:text-black transition"><span aria-hidden="true">☕</span> Offrimi un caffè o una pizza <span aria-hidden="true">🍕</span></button>`;
     });
 
-    // --- AVVIO: riapre direttamente l'ultima scheda ---
-    const saved = loadSectionsFromStorage();
-    if (saved) {
-        loadSavedBtn.classList.remove('hidden');
-        setsProgress = loadProgress();
-        const pos = loadJSON(STORAGE_KEYS.position, { s: 0, d: 0 }) || {};
-        renderSections(saved, pos.s, pos.d);
+    // --- OFFRIMI UN CAFFÈ O UNA PIZZA ---
+    const SUPPORT = self.APP_SUPPORT || {};
+    const paypalUrl = amount => `https://paypal.me/${encodeURIComponent(SUPPORT.paypal || '')}${amount ? `/${amount}EUR` : ''}`;
+    const euro = n => `${String(n).replace('.', ',')} €`;
+    if (SUPPORT.paypal) {
+        $('supportCoffee').href = paypalUrl(SUPPORT.coffeeEUR);
+        $('supportPizza').href = paypalUrl(SUPPORT.pizzaEUR);
+        $('supportPaypal').href = paypalUrl();
+        $('supportCoffeeAmount').textContent = euro(SUPPORT.coffeeEUR);
+        $('supportPizzaAmount').textContent = euro(SUPPORT.pizzaEUR);
+    } else {
+        ['supportCoffee', 'supportPizza', 'supportPaypal'].forEach(id => $(id).classList.add('hidden'));
+    }
+    if (SUPPORT.revolut) $('supportRevolut').href = `https://revolut.me/${encodeURIComponent(SUPPORT.revolut)}`;
+    else $('supportRevolut').classList.add('hidden');
+
+    document.addEventListener('click', e => {
+        if (e.target.closest('.support-open')) { closeSidebar(); show(supportModal); }
+    });
+    closeSupportBtn.onclick = () => hide(supportModal);
+    supportModal.addEventListener('click', e => { if (e.target === supportModal) hide(supportModal); });
+
+    // Dopo un aggiornamento: avvisa che la nuova versione è installata
+    try {
+        const lastSeen = localStorage.getItem('gym_last_version');
+        if (APP_VERSION && lastSeen && lastSeen !== APP_VERSION) {
+            setTimeout(() => showToast(`GymAI aggiornata alla versione ${APP_VERSION}`), 600);
+        }
+        if (APP_VERSION) localStorage.setItem('gym_last_version', APP_VERSION);
+    } catch (e) { /* ignora */ }
+
+    function showToast(text) {
+        const t = document.createElement('div');
+        t.className = 'fixed left-1/2 -translate-x-1/2 transform z-50 whitespace-nowrap px-5 py-3 rounded-full bg-gym-gold text-black text-sm font-bold shadow-gold fade-in';
+        t.style.bottom = 'calc(1.5rem + env(safe-area-inset-bottom))';
+        t.setAttribute('role', 'status');
+        t.innerHTML = `<i class="fas fa-circle-check mr-2"></i>${escapeHtml(text)}`;
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 4000);
     }
 
+    // --- AVVIO: carica i tuoi media e riapre direttamente l'ultima scheda ---
+    (async () => {
+        try { customMedia = await MediaStore.loadAll(); } catch (e) { console.warn('Media personali non disponibili:', e); }
+        const saved = loadSectionsFromStorage();
+        if (saved) {
+            loadSavedBtn.classList.remove('hidden');
+            setsProgress = loadProgress();
+            const pos = loadJSON(STORAGE_KEYS.position, { s: 0, d: 0 }) || {};
+            renderSections(saved, pos.s, pos.d);
+        }
+    })();
+
     // Esposto per i test
-    window.__gym = { parseWorkoutTextLocally, parseExerciseLine, parseRestToSeconds };
+    window.__gym = { parseWorkoutTextLocally, parseExerciseLine, parseRestToSeconds, libraryFor };
 })();

@@ -19,7 +19,9 @@ Per provarla sul computer: `python3 -m http.server 8000` dentro la cartella, poi
 ## Aggiornarla
 Dopo aver modificato un file, aumenta `APP_VERSION` in `js/version.js` (es. da `1.3.0` a `1.3.1`).
 Lì trovi anche anno e titolare del copyright mostrati nell'app.
-Chi ha già l'app vedrà il banner "Nuova versione disponibile".
+L'app controlla da sola gli aggiornamenti (all'apertura e ogni ora): chi l'ha installata vede
+l'avviso "Aggiornamento disponibile – versione X" e, dopo aver toccato **Aggiorna**, la conferma
+"GymAI aggiornata alla versione X".
 
 Se modifichi le classi Tailwind in `index.html` o `js/app.js`, devi rigenerare `css/app.css`
 con Tailwind CLI v3 (`npx tailwindcss@3 -i input.css -o css/app.css --minify`).
@@ -40,3 +42,16 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
+
+## Foto e video degli esercizi
+- Ogni esercizio riconosciuto mostra un'immagine di riferimento (posizione iniziale e finale) e i muscoli coinvolti.
+  Le immagini sono incluse nell'app (`img/ex/`), quindi funzionano anche offline.
+  Provengono da [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), di pubblico dominio.
+- Tocca la miniatura o l'icona 🎞 per aprire il riquadro: puoi aggiungere una **foto o un video dal telefono**,
+  un **link YouTube**, oppure cercare l'esercizio su YouTube.
+- I tuoi media restano salvati solo su quel telefono e valgono per lo stesso esercizio in tutte le schede.
+- Per riconoscere un nome nuovo, aggiungi una regola in `js/exercise-library.js` (le immagini disponibili sono in `img/ex/`).
+
+## Offrimi un caffè o una pizza
+Il pulsante è in fondo alla schermata iniziale e al menu. Account e importi si cambiano in `js/version.js`
+(`APP_SUPPORT`): caffè 2 €, pizza 10 € via PayPal, più PayPal a importo libero e Revolut.

@@ -1,7 +1,7 @@
 /* Service worker GymAI: rende l'app installabile e utilizzabile offline.
    La versione si cambia in js/version.js. */
 importScripts('js/version.js');
-const CACHE_VERSION = 'gymai-v' + self.APP_VERSION;
+const CACHE_VERSION = 'gymai-v1.5.0' + self.APP_VERSION;
 const APP_SHELL = [
     './',
     'css/app.css',
@@ -16,6 +16,8 @@ const APP_SHELL = [
     'icons/maskable-512.png',
     'index.html',
     'js/app.js',
+    'js/exercise-data.js',
+    'js/exercise-library.js',
     'js/version.js',
     'manifest.webmanifest',
     'vendor/fontawesome/css/fontawesome.min.css',
@@ -39,6 +41,9 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
     if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+    if (event.data && event.data.type === 'GET_VERSION' && event.ports[0]) {
+        event.ports[0].postMessage({ version: self.APP_VERSION });
+    }
 });
 
 self.addEventListener('fetch', event => {
