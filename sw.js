@@ -1,7 +1,7 @@
 /* Service worker GymAI: rende l'app installabile e utilizzabile offline.
    La versione si cambia in js/version.js. */
 importScripts('js/version.js');
-const CACHE_VERSION = 'gymai-v1.5.0' + self.APP_VERSION;
+const CACHE_VERSION = 'gymai-v' + self.APP_VERSION;
 const APP_SHELL = [
     './',
     'css/app.css',
