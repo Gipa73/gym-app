@@ -1,4 +1,4 @@
-/* GymAI - Generatore di scheda mensile.
+/* GymApp - Generatore di scheda mensile.
    Crea 4 settimane di allenamento in base a giorni, obiettivo, corporatura, esperienza, età e sesso.
    Le indicazioni sono generali: non sostituiscono un istruttore o un medico. */
 (function () {

@@ -1,4 +1,4 @@
-/* GymAI - logica dell'app (funziona interamente nel browser, anche offline) */
+/* GymApp - logica dell'app (funziona interamente nel browser, anche offline) */
 (function () {
     'use strict';
 
@@ -1495,7 +1495,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     const blobToDataUrl = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
     async function exportBackup(includeMedia) {
         try {
-            const data = { app: 'GymAI', format: 1, version: APP_VERSION, exportedAt: new Date().toISOString(), storage: {}, media: [] };
+            const data = { app: 'GymApp', format: 1, version: APP_VERSION, exportedAt: new Date().toISOString(), storage: {}, media: [] };
             for (let i = 0; i < localStorage.length; i++) {
                 const k = localStorage.key(i);
                 if (k && k.startsWith('gym_')) data.storage[k] = localStorage.getItem(k);
@@ -1504,10 +1504,10 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 if (rec.kind === 'youtube') data.media.push({ key, kind: 'youtube', ytId: rec.ytId });
                 else if (includeMedia && rec.blob) data.media.push({ key, kind: 'file', mime: rec.mime, name: rec.name, data: await blobToDataUrl(rec.blob) });
             }
-            const name = `GymAI-backup-${dayStr()}.json`;
+            const name = `GymApp-backup-${dayStr()}.json`;
             const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                try { await navigator.share({ files: [file], title: 'Backup GymAI' }); showToast('Backup pronto'); return; }
+                try { await navigator.share({ files: [file], title: 'Backup GymApp' }); showToast('Backup pronto'); return; }
                 catch (e) { if (e && e.name === 'AbortError') return; }
             }
             const url = URL.createObjectURL(file);
@@ -1523,7 +1523,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     async function importBackup(file) {
         try {
             const data = JSON.parse(await file.text());
-            if (!data || data.app !== 'GymAI' || typeof data.storage !== 'object') throw new Error('Questo file non è un backup di GymAI.');
+            if (!data || !['GymApp', 'GymAI'].includes(data.app) /* accetta anche i backup col vecchio nome */ || typeof data.storage !== 'object') throw new Error('Questo file non è un backup di GymApp.');
             if (!confirm(`Ripristino il backup del ${new Date(data.exportedAt).toLocaleDateString('it-IT')}? I dati attuali su questo telefono verranno sostituiti.`)) return;
             Object.keys(localStorage).filter(k => k.startsWith('gym_')).forEach(k => localStorage.removeItem(k));
             Object.entries(data.storage).forEach(([k, v]) => { if (k.startsWith('gym_')) localStorage.setItem(k, v); });
@@ -1650,7 +1650,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     // --- GUIDA INIZIALE ---
     const GUIDE = [
-        ['🏋️', 'Benvenuto in GymAI', 'Carica la scheda della tua palestra (PDF o testo) oppure tocca <b>Crea la mia scheda</b>: rispondi a poche domande e la preparo io per 4 settimane.'],
+        ['🏋️', 'Benvenuto in GymApp', 'Carica la scheda della tua palestra (PDF o testo) oppure tocca <b>Crea la mia scheda</b>: rispondi a poche domande e la preparo io per 4 settimane.'],
         ['✅', 'Durante l\'allenamento', 'Tocca i <b>cerchietti</b> quando finisci una serie: parte il timer di recupero. Scrivi il <b>peso</b> usato: l\'app ricorda l\'ultima volta e i tuoi record 🏆.'],
         ['🎞️', 'Come si fa l\'esercizio', 'Tocca la <b>foto</b> dell\'esercizio per vedere l\'esecuzione, cercarlo su YouTube o aggiungere il <b>tuo video</b>.'],
         ['📈', 'Progressi e backup', 'A fine seduta tocca <b>Termina allenamento</b>. Con <i class="fas fa-chart-simple text-gym-gold"></i> in alto trovi calendario, record, peso corporeo e il <b>backup</b> dei dati.']
@@ -1723,7 +1723,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
             const v = await askVersion(worker);
             updateText.textContent = v
                 ? `È disponibile la versione ${v} (hai la ${APP_VERSION}).`
-                : 'È uscita una nuova versione di GymAI.';
+                : 'È uscita una nuova versione di GymApp.';
             show(updateBanner);
             updateBtn.onclick = () => {
                 updateBtn.disabled = true;
@@ -1758,7 +1758,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     const startYear = self.APP_COPYRIGHT_YEAR || yearNow;
     const years = startYear < yearNow ? `${startYear}–${yearNow}` : startYear;
     document.querySelectorAll('.app-credits').forEach(el => {
-        el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymAI')}. Tutti i diritti riservati.</p>`
+        el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymApp')}. Tutti i diritti riservati.</p>`
             + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '')
             + `<p class="mt-1"><button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
             + `<button type="button" class="support-open mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gym-gold border-opacity-50 text-gym-gold font-bold text-xs hover:bg-gym-gold hover:text-black transition"><span aria-hidden="true">☕</span> Offrimi un caffè o una pizza <span aria-hidden="true">🍕</span></button>`;
@@ -1793,7 +1793,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     try {
         const lastSeen = localStorage.getItem('gym_last_version');
         if (APP_VERSION && lastSeen && lastSeen !== APP_VERSION) {
-            setTimeout(() => showToast(`GymAI aggiornata alla versione ${APP_VERSION}`), 600);
+            setTimeout(() => showToast(`GymApp aggiornata alla versione ${APP_VERSION}`), 600);
         }
         if (APP_VERSION) localStorage.setItem('gym_last_version', APP_VERSION);
     } catch (e) { /* ignora */ }

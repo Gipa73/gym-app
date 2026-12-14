@@ -1,6 +1,6 @@
 {
-  "name": "GymAI - La tua scheda",
-  "short_name": "GymAI",
+  "name": "GymApp - La tua scheda",
+  "short_name": "GymApp",
   "description": "Carica la tua scheda di allenamento (testo o PDF) e allenati con serie, recuperi e timer, anche offline.",
   "id": "./",
   "start_url": "./",

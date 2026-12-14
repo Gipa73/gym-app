@@ -1,4 +1,4 @@
-# GymAI – PWA
+# GymApp – PWA
 
 App per la scheda di allenamento. Si installa sul telefono e funziona offline.
 
@@ -21,7 +21,7 @@ Dopo aver modificato un file, aumenta `APP_VERSION` in `js/version.js` (es. da `
 Lì trovi anche anno e titolare del copyright mostrati nell'app.
 L'app controlla da sola gli aggiornamenti (all'apertura e ogni ora): chi l'ha installata vede
 l'avviso "Aggiornamento disponibile – versione X" e, dopo aver toccato **Aggiorna**, la conferma
-"GymAI aggiornata alla versione X".
+"GymApp aggiornata alla versione X".
 
 Se modifichi le classi Tailwind in `index.html` o `js/app.js`, devi rigenerare `css/app.css`
 con Tailwind CLI v3 (`npx tailwindcss@3 -i input.css -o css/app.css --minify`).
