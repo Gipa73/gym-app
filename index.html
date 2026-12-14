@@ -67,6 +67,7 @@
     <script src="js/version.js" defer></script>
     <script src="js/exercise-data.js" defer></script>
     <script src="js/exercise-library.js" defer></script>
+    <script src="js/generator.js" defer></script>
     <script src="vendor/pdfjs/pdf.min.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
@@ -80,6 +81,9 @@
             <h1 class="text-2xl font-serif font-bold text-white tracking-wider glow-text">GYM<span class="text-gym-gold">AI</span></h1>
         </div>
         <div class="flex gap-2 items-center">
+            <button id="progressBtn" class="text-gym-gold hover:text-white transition p-2" aria-label="I tuoi progressi">
+                <i class="fas fa-chart-simple text-xl"></i>
+            </button>
             <button id="installBtn" class="hidden px-3 py-2 rounded-full border border-gym-gold text-gym-gold text-sm font-bold hover:bg-gym-gold hover:text-black transition" aria-label="Installa app">
                 <i class="fas fa-download mr-1"></i> Installa
             </button>
@@ -119,7 +123,12 @@
             <div class="mt-auto"></div>
             <i class="fas fa-dumbbell text-6xl text-gym-gold opacity-50 mb-6"></i>
             <h2 class="text-3xl font-serif mb-2 text-center">Crea la tua scheda</h2>
-            <p class="text-gray-400 text-center mb-10 max-w-sm">Carica appunti o un PDF: il testo verrà organizzato automaticamente in una scheda divisa per settimane, giorni ed esercizi.</p>
+            <p class="text-gray-400 text-center mb-8 max-w-sm">Carica la scheda della tua palestra (PDF o testo) oppure fattela creare in base a te.</p>
+
+            <button id="generateBtn" class="w-full max-w-sm px-6 py-4 bg-gym-gold text-black rounded-2xl font-bold shadow-gold hover:shadow-lg transition mb-2">
+                <i class="fas fa-wand-magic-sparkles mr-2"></i>Non ho una scheda: creala per me
+            </button>
+            <p class="text-xs text-gray-500 mb-6">giorni, obiettivo, corporatura, età e peso · 4 settimane</p>
 
             <label for="fileInput" class="w-full max-w-sm border-2 border-dashed border-gym-gold border-opacity-50 rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer hover:bg-gym-card transition duration-300 shadow-gold group mb-6">
                 <i class="fas fa-cloud-upload-alt text-4xl text-gym-gold mb-3 group-hover:scale-110 transition"></i>
@@ -153,6 +162,7 @@
 
         <!-- Contenitore Esercizi -->
         <div id="appContainer" class="hidden flex-col p-4 w-full max-w-2xl mx-auto pb-32 fade-in">
+            <div id="planBanner" class="hidden"></div>
             <div id="tabsContainer" class="flex overflow-x-auto space-x-3 mb-6 pb-2 hide-scrollbar w-full sticky top-0 bg-gym-dark z-10 pt-2"></div>
 
             <div class="flex justify-between items-end mb-6 gap-3">
@@ -198,6 +208,17 @@
             </div>
             <textarea id="pasteArea" rows="10" class="w-full bg-gym-dark border border-gray-700 rounded-xl p-3 text-sm text-white focus:border-gym-gold focus:outline-none" placeholder="Settimana 1&#10;Giorno 1 (Petto)&#10;Panca piana 4x8-10 rec 90s (scendere lenti)&#10;Croci 3x12 rec 1'"></textarea>
             <button id="confirmPasteBtn" class="mt-3 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold hover:shadow-gold transition">Crea scheda</button>
+        </div>
+    </div>
+
+    <!-- Finestra a scorrimento: storico, progressi, generatore, guida -->
+    <div id="sheetModal" class="fixed inset-0 bg-black bg-opacity-80 z-50 hidden flex-col justify-end sm:justify-center items-center">
+        <div class="w-full max-w-lg bg-gym-card rounded-t-3xl sm:rounded-2xl border border-gym-gold border-opacity-30 shadow-gold flex flex-col sheet-panel">
+            <div class="flex justify-between items-center px-5 pt-5 pb-3 border-b border-gray-800">
+                <h3 id="sheetTitle" class="text-xl font-serif text-gym-gold leading-tight"></h3>
+                <button id="closeSheetBtn" class="text-gray-400 hover:text-white p-2 -mr-2" aria-label="Chiudi"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <div id="sheetBody" class="px-5 pt-4 overflow-y-auto safe-pad-bottom"></div>
         </div>
     </div>
 

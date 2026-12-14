@@ -454,6 +454,7 @@
             }
             setsProgress = {};
             saveProgress();
+            localStorage.removeItem('gym_plan'); // scheda importata: niente piano generato
             saveSectionsToStorage(sections);
             loadSavedBtn.classList.remove('hidden');
             // Schede mensili/protocolli: apre l'ultimo, cioè quello in corso
@@ -486,6 +487,7 @@
 
         renderSidebar();
         renderDay();
+        renderPlanBanner();
         requestWakeLock();
         prefetchLibraryImages();
     }
@@ -570,6 +572,9 @@
                 </div>`;
             card.querySelectorAll('.media-open').forEach(b => b.addEventListener('click', () => openMedia(ex)));
 
+            const logRow = buildLogRow(ex);
+            if (logRow) card.appendChild(logRow);
+
             // Cerchietti delle serie
             const setsContainer = document.createElement('div');
             setsContainer.className = 'flex flex-wrap gap-3 mt-4 pt-4 border-t border-gray-800';
@@ -592,6 +597,23 @@
                     this.setAttribute('aria-pressed', String(nowDone));
                     saveProgress();
                     updateCardDone(card, setsContainer);
+                    if (nowDone) {
+                        markSessionStart();
+                        if (logRow) {
+                            const { w, r } = logRow.read();
+                            lastInputs[exKey(ex)] = { w: logRow.querySelector('.log-w').value.trim(), r: logRow.querySelector('.log-r').value.trim() };
+                            saveJSON(INPUTS_KEY, lastInputs);
+                            if (logSet(ex, i, w, r)) {
+                                showToast(`🏆 Nuovo record: ${ex.name} ${fmtKg(w)}`);
+                                if (navigator.vibrate) navigator.vibrate([80, 40, 80, 40, 160]);
+                            }
+                        }
+                    } else if (logRow) {
+                        unlogSet(ex, i);
+                    }
+                    const nf = buildFinishButton(day);
+                    finishEl.replaceWith(nf);
+                    finishEl = nf;
                     if (nowDone && navigator.vibrate) navigator.vibrate(30);
                     // Timer solo quando la serie viene completata e non è l'ultima
                     if (nowDone && i < numSets - 1) startRestTimer(parseRestToSeconds(ex.rest), ex.name);
@@ -603,6 +625,8 @@
             updateCardDone(card, setsContainer);
             dayContainer.appendChild(card);
         });
+        let finishEl = buildFinishButton(day);
+        dayContainer.appendChild(finishEl);
         routineContainer.appendChild(dayContainer);
     }
 
@@ -1093,8 +1117,564 @@ Stacchi 5x3 rec 3 min (usa cintura)
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
         if (!mediaModal.classList.contains('hidden')) closeMedia();
+        if (!sheetModal.classList.contains('hidden')) closeSheet();
         hide(pasteModal); hide(iosModal); hide(supportModal); closeSidebar();
     });
+
+    // =====================================================================
+    // --- FINESTRA A SCORRIMENTO (riusata da storico, progressi, generatore, guida) ---
+    const sheetModal = $('sheetModal'), sheetTitle = $('sheetTitle'), sheetBody = $('sheetBody'), closeSheetBtn = $('closeSheetBtn');
+    let sheetOnClose = null;
+    function openSheet(title, html, onClose) {
+        sheetTitle.textContent = title;
+        sheetBody.innerHTML = html;
+        sheetBody.scrollTop = 0;
+        sheetOnClose = onClose || null;
+        show(sheetModal);
+        return sheetBody;
+    }
+    function closeSheet() {
+        hide(sheetModal);
+        const cb = sheetOnClose; sheetOnClose = null;
+        if (cb) cb();
+    }
+    closeSheetBtn.onclick = closeSheet;
+    sheetModal.addEventListener('click', e => { if (e.target === sheetModal) closeSheet(); });
+
+    const pad2 = n => String(n).padStart(2, '0');
+    const dayStr = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+    const fmtDay = s => { const [y, m, d] = s.split('-').map(Number); return `${d} ${MONTHS[m - 1].slice(0, 3)}`; };
+    const fmtKg = n => `${String(Math.round(n * 10) / 10).replace('.', ',')} kg`;
+    const num = v => { const n = parseFloat(String(v || '').replace(',', '.')); return isFinite(n) ? n : 0; };
+
+    // --- REGISTRO PESI ---
+    const LOG_KEY = 'gym_log', SESS_KEY = 'gym_sessions', BODY_KEY = 'gym_bodyweight', PLAN_KEY = 'gym_plan',
+        INPUTS_KEY = 'gym_last_inputs', START_KEY = 'gym_session_start', GOAL_KEY = 'gym_weekly_goal', ONBOARD_KEY = 'gym_onboarded';
+    let workoutLog = loadJSON(LOG_KEY, {}) || {};
+    let lastInputs = loadJSON(INPUTS_KEY, {}) || {};
+    const exKey = ex => (self.GymLibrary ? self.GymLibrary.normalize(ex.name) : String(ex.name).toLowerCase().trim());
+    const dayCtx = () => `${currentSectionIndex}-${currentDayIndex}`;
+    const isLoggable = ex => !/min|sec|\d\s*s\b|"/i.test(ex.reps || '') && !/^cardio/i.test(ex.name);
+    const plannedReps = ex => { const m = String(ex.reps || '').match(/\d+/); return m ? m[0] : ''; };
+
+    function bestBefore(key, before) {
+        return (workoutLog[key] || []).filter(e => e.d < before && e.w > 0).reduce((m, e) => Math.max(m, e.w), 0);
+    }
+    function lastSession(key, before) {
+        const entries = (workoutLog[key] || []).filter(e => e.d < before);
+        if (!entries.length) return null;
+        const last = entries.reduce((a, e) => (e.d > a ? e.d : a), '');
+        return { d: last, sets: entries.filter(e => e.d === last).sort((a, b) => a.s - b.s) };
+    }
+    function logSet(ex, setIdx, w, r) {
+        const key = exKey(ex), today = dayStr(), ctx = dayCtx();
+        const list = (workoutLog[key] = (workoutLog[key] || []).filter(e => !(e.d === today && e.s === setIdx && e.c === ctx)));
+        const prevBest = bestBefore(key, today);
+        list.push({ t: Date.now(), d: today, s: setIdx, w, r, c: ctx });
+        saveJSON(LOG_KEY, workoutLog);
+        return prevBest > 0 && w > prevBest && !list.some(e => e.d === today && e.w >= w && e.s !== setIdx);
+    }
+    function unlogSet(ex, setIdx) {
+        const key = exKey(ex), today = dayStr(), ctx = dayCtx();
+        if (!workoutLog[key]) return;
+        workoutLog[key] = workoutLog[key].filter(e => !(e.d === today && e.s === setIdx && e.c === ctx));
+        saveJSON(LOG_KEY, workoutLog);
+    }
+    function markSessionStart() {
+        const starts = loadJSON(START_KEY, {}) || {};
+        const ctx = dayCtx();
+        if (!starts[ctx] || starts[ctx].d !== dayStr()) { starts[ctx] = { d: dayStr(), t: Date.now() }; saveJSON(START_KEY, starts); }
+    }
+
+    // Riga "peso / ripetizioni / ultima volta" dentro la card
+    function buildLogRow(ex) {
+        if (!isLoggable(ex)) return null;
+        const key = exKey(ex), today = dayStr();
+        const inp = lastInputs[key] || {};
+        const last = lastSession(key, today);
+        const best = bestBefore(key, today + '~');
+        const row = document.createElement('div');
+        row.className = 'mt-4 flex items-end gap-2 flex-wrap';
+        const lastText = last
+            ? `Ultima (${fmtDay(last.d)}): ${last.sets.map(s => s.w ? `${String(s.w).replace('.', ',')}×${s.r || '?'}` : `${s.r || '?'} rip`).join(' · ')}`
+            : 'Prima volta: scrivi il peso che usi';
+        row.innerHTML = `
+            <label class="flex flex-col text-xs text-gray-500">Peso
+                <span class="flex items-center gap-1 mt-1"><input type="text" inputmode="decimal" class="log-w w-16 bg-gym-dark border border-gray-700 rounded-lg px-2 py-1.5 text-white text-sm focus:border-gym-gold focus:outline-none" value="${escapeHtml(inp.w || '')}" placeholder="0" aria-label="Peso in kg per ${escapeHtml(ex.name)}"><span class="text-gray-500">kg</span></span>
+            </label>
+            <label class="flex flex-col text-xs text-gray-500">Rip.
+                <input type="text" inputmode="numeric" class="log-r mt-1 w-12 bg-gym-dark border border-gray-700 rounded-lg px-2 py-1.5 text-white text-sm focus:border-gym-gold focus:outline-none" value="${escapeHtml(inp.r || plannedReps(ex))}" aria-label="Ripetizioni fatte per ${escapeHtml(ex.name)}">
+            </label>
+            <button type="button" class="log-history ml-auto flex items-center gap-1 text-xs text-gray-400 hover:text-gym-gold px-2 py-1.5 rounded-lg border border-gray-800 hover:border-gym-gold transition" aria-label="Storico di ${escapeHtml(ex.name)}"><i class="fas fa-chart-line"></i> Storico</button>
+            <p class="w-full text-xs text-gray-500 mt-1">${escapeHtml(lastText)}${best ? ` · <span class="text-gym-goldLight"><i class="fas fa-trophy text-gym-gold"></i> ${escapeHtml(fmtKg(best))}</span>` : ''}</p>`;
+        const save = () => {
+            lastInputs[key] = { w: row.querySelector('.log-w').value.trim(), r: row.querySelector('.log-r').value.trim() };
+            saveJSON(INPUTS_KEY, lastInputs);
+        };
+        row.querySelectorAll('input').forEach(i => i.addEventListener('change', save));
+        row.querySelector('.log-history').onclick = () => openHistory(ex);
+        row.read = () => ({ w: num(row.querySelector('.log-w').value), r: parseInt(row.querySelector('.log-r').value, 10) || 0 });
+        return row;
+    }
+
+    // --- GRAFICO A LINEA (una serie, con tooltip al tocco) ---
+    function lineChart(points, unit, emptyText) {
+        const wrap = document.createElement('div');
+        wrap.className = 'relative';
+        if (points.length < 2) {
+            const p = document.createElement('p');
+            p.className = 'text-xs text-gray-500 py-4 text-center';
+            p.textContent = emptyText || 'Il grafico compare dal secondo allenamento registrato.';
+            wrap.appendChild(p);
+            return wrap;
+        }
+        const W = 320, H = 150, L = 34, R = 10, T = 12, B = 24;
+        const ys = points.map(p => p.y);
+        let min = Math.min(...ys), max = Math.max(...ys);
+        if (min === max) { min -= 1; max += 1; }
+        const padY = (max - min) * 0.15; min -= padY; max += padY;
+        if (max - min >= 4) { min = Math.floor(min); max = Math.ceil(max); if ((max - min) % 2) max += 1; } // tacche intere
+        const x = i => L + (i * (W - L - R)) / (points.length - 1);
+        const y = v => T + (1 - (v - min) / (max - min)) * (H - T - B);
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        svg.setAttribute('class', 'w-full h-auto');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', `Andamento: da ${points[0].y} a ${points[points.length - 1].y} ${unit}`);
+        const el = (tag, attrs) => { const n = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => n.setAttribute(k, v)); svg.appendChild(n); return n; };
+        [0, 0.5, 1].forEach(f => {
+            const v = min + (max - min) * f, yy = y(v);
+            el('line', { x1: L, x2: W - R, y1: yy, y2: yy, stroke: '#333', 'stroke-width': 1 });
+            const t = el('text', { x: L - 6, y: yy + 3, 'text-anchor': 'end', fill: '#888', 'font-size': 9 });
+            t.textContent = String(Math.round(v * 10) / 10).replace('.', ',');
+        });
+        [0, points.length - 1].forEach(i => {
+            const t = el('text', { x: x(i), y: H - 6, 'text-anchor': i ? 'end' : 'start', fill: '#888', 'font-size': 9 });
+            t.textContent = points[i].label;
+        });
+        el('polyline', { points: points.map((p, i) => `${x(i)},${y(p.y)}`).join(' '), fill: 'none', stroke: '#D4AF37', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+        const dots = points.map((p, i) => el('circle', { cx: x(i), cy: y(p.y), r: 4, fill: '#D4AF37', stroke: '#1a1a1a', 'stroke-width': 2 }));
+        const tip = document.createElement('div');
+        tip.className = 'hidden absolute pointer-events-none px-2 py-1 rounded-lg bg-black border border-gray-700 text-xs whitespace-nowrap';
+        tip.style.transform = 'translate(-50%, -120%)';
+        const strong = document.createElement('strong'); strong.className = 'text-white';
+        const small = document.createElement('span'); small.className = 'text-gray-400 ml-1';
+        tip.append(strong, small);
+        const showTip = i => {
+            dots.forEach((d, k) => d.setAttribute('r', k === i ? 6 : 4));
+            strong.textContent = `${String(points[i].y).replace('.', ',')} ${unit}`;
+            small.textContent = points[i].label;
+            const rect = svg.getBoundingClientRect();
+            tip.style.left = `${(x(i) / W) * rect.width}px`;
+            tip.style.top = `${(y(points[i].y) / H) * rect.height}px`;
+            tip.classList.remove('hidden');
+        };
+        const nearest = clientX => {
+            const rect = svg.getBoundingClientRect();
+            const vx = ((clientX - rect.left) / rect.width) * W;
+            let best = 0;
+            points.forEach((_, i) => { if (Math.abs(x(i) - vx) < Math.abs(x(best) - vx)) best = i; });
+            return best;
+        };
+        svg.addEventListener('pointermove', e => showTip(nearest(e.clientX)));
+        svg.addEventListener('pointerdown', e => showTip(nearest(e.clientX)));
+        svg.addEventListener('pointerleave', () => { tip.classList.add('hidden'); dots.forEach(d => d.setAttribute('r', 4)); });
+        wrap.append(svg, tip);
+        return wrap;
+    }
+
+    // --- STORICO DI UN ESERCIZIO ---
+    function openHistory(ex) {
+        const entries = (workoutLog[exKey(ex)] || []).slice().sort((a, b) => a.t - b.t);
+        const byDay = new Map();
+        entries.forEach(e => { if (!byDay.has(e.d)) byDay.set(e.d, []); byDay.get(e.d).push(e); });
+        const days = [...byDay.entries()];
+        const best = entries.reduce((m, e) => Math.max(m, e.w || 0), 0);
+        const est1rm = entries.reduce((m, e) => (e.w && e.r && e.r <= 12 ? Math.max(m, e.w * (1 + e.r / 30)) : m), 0);
+        const lastDay = days.length ? days[days.length - 1][1] : [];
+        const lastVolume = lastDay.reduce((s, e) => s + (e.w || 0) * (e.r || 0), 0);
+        const tile = (label, value, hint) => `<div class="bg-gym-dark rounded-xl p-3 border border-gray-800"><p class="text-xs text-gray-500">${label}</p><p class="text-lg font-bold text-white mt-1">${value}</p>${hint ? `<p class="text-[11px] text-gray-500">${hint}</p>` : ''}</div>`;
+        const body = openSheet(ex.name, `
+            ${entries.length ? `<div class="grid grid-cols-3 gap-2 mb-4">
+                ${tile('Record', best ? escapeHtml(fmtKg(best)) : '—')}
+                ${tile('Massimale stimato', est1rm ? escapeHtml(fmtKg(Math.round(est1rm * 2) / 2)) : '—', '1 ripetizione')}
+                ${tile('Volume ultima', lastVolume ? `${Math.round(lastVolume)} kg` : '—', 'kg × ripetizioni')}
+            </div>
+            <p class="text-xs text-gray-400 mb-1">Peso massimo per allenamento</p>
+            <div class="chart-slot mb-4"></div>
+            <p class="text-xs text-gray-400 mb-2">Allenamenti</p>
+            <ul class="space-y-2">${days.slice().reverse().slice(0, 20).map(([d, list]) => `<li class="flex justify-between gap-3 text-sm bg-gym-dark rounded-lg px-3 py-2 border border-gray-800"><span class="text-gray-400">${escapeHtml(fmtDay(d))}</span><span class="text-white text-right">${list.sort((a, b) => a.s - b.s).map(e => e.w ? `${String(e.w).replace('.', ',')}×${e.r || '?'}` : `${e.r || '?'} rip`).join(' · ')}</span></li>`).join('')}</ul>
+            <p class="text-[11px] text-gray-500 mt-3">Il massimale è stimato con la formula di Epley dalle serie fino a 12 ripetizioni: è indicativo.</p>`
+            : '<p class="text-sm text-gray-400">Ancora nessun dato. Scrivi il peso nella card dell\'esercizio e tocca i cerchietti delle serie: qui vedrai record, massimale stimato e grafico.</p>'}`);
+        const slot = body.querySelector('.chart-slot');
+        if (slot) slot.appendChild(lineChart(days.slice(-12).map(([d, list]) => ({ label: fmtDay(d), y: list.reduce((m, e) => Math.max(m, e.w || 0), 0) })).filter(p => p.y > 0), 'kg'));
+    }
+
+    // --- TERMINA ALLENAMENTO ---
+    function buildFinishButton(day) {
+        const prefix = `${dayCtx()}-`;
+        const ticked = Object.keys(setsProgress).filter(k => k.startsWith(prefix)).length;
+        const wrap = document.createElement('div');
+        wrap.className = 'pt-2';
+        wrap.innerHTML = `<button type="button" class="w-full px-6 py-4 rounded-2xl font-bold transition ${ticked ? 'bg-gym-gold text-black shadow-gold' : 'bg-gym-card border border-gray-800 text-gray-500'}"><i class="fas fa-flag-checkered mr-2"></i>Termina allenamento${ticked ? ` · ${ticked} serie` : ''}</button>`;
+        wrap.firstElementChild.onclick = () => {
+            if (!ticked) { showToast('Segna almeno una serie prima di terminare'); return; }
+            finishWorkout(day);
+        };
+        return wrap;
+    }
+
+    function finishWorkout(day) {
+        const ctx = dayCtx(), today = dayStr(), prefix = `${ctx}-`;
+        const ticked = Object.keys(setsProgress).filter(k => k.startsWith(prefix)).length;
+        const starts = loadJSON(START_KEY, {}) || {};
+        const start = starts[ctx] && starts[ctx].d === today ? starts[ctx].t : Date.now();
+        const minutes = Math.max(1, Math.round((Date.now() - start) / 60000));
+        let volume = 0;
+        const prs = [];
+        day.exercises.forEach(ex => {
+            const key = exKey(ex);
+            const todays = (workoutLog[key] || []).filter(e => e.d === today && e.c === ctx);
+            todays.forEach(e => { volume += (e.w || 0) * (e.r || 0); });
+            const maxToday = todays.reduce((m, e) => Math.max(m, e.w || 0), 0);
+            const prev = bestBefore(key, today);
+            if (prev > 0 && maxToday > prev) prs.push(`${ex.name}: ${fmtKg(maxToday)}`);
+        });
+        const sessions = loadJSON(SESS_KEY, []) || [];
+        const title = day.name;
+        const section = sectionsData[currentSectionIndex].sectionName;
+        const existing = sessions.findIndex(s => s.d === today && s.ctx === ctx);
+        const record = { d: today, ctx, start, end: Date.now(), minutes, title, section, sets: ticked, volume: Math.round(volume), prs };
+        if (existing >= 0) sessions[existing] = record; else sessions.push(record);
+        saveJSON(SESS_KEY, sessions);
+        // Le serie si azzerano per la prossima volta; i pesi restano nello storico
+        Object.keys(setsProgress).forEach(k => { if (k.startsWith(prefix)) delete setsProgress[k]; });
+        saveProgress();
+        delete starts[ctx]; saveJSON(START_KEY, starts);
+        stopRestTimer();
+        renderDay();
+        if (navigator.vibrate) navigator.vibrate([60, 60, 120]);
+        const week = weekStats();
+        openSheet('Allenamento completato 🎉', `
+            <p class="text-gray-300 text-sm mb-4">${escapeHtml(title)} · ${escapeHtml(section)}</p>
+            <div class="grid grid-cols-3 gap-2 mb-4">
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-2xl font-bold text-white">${minutes}'</p><p class="text-xs text-gray-500">durata</p></div>
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-2xl font-bold text-white">${ticked}</p><p class="text-xs text-gray-500">serie</p></div>
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-2xl font-bold text-white">${volume >= 1000 ? String(Math.round(volume / 100) / 10).replace('.', ',') + '<span class="text-sm">t</span>' : Math.round(volume) + '<span class="text-sm">kg</span>'}</p><p class="text-xs text-gray-500">sollevati</p></div>
+            </div>
+            ${prs.length ? `<div class="rounded-xl p-3 border border-gym-gold bg-gym-gold bg-opacity-10 mb-4"><p class="font-bold text-gym-gold mb-1"><i class="fas fa-trophy mr-1"></i> Nuovi record</p>${prs.map(p => `<p class="text-sm text-white">${escapeHtml(p)}</p>`).join('')}</div>` : ''}
+            <p class="text-sm text-gray-300"><i class="fas fa-calendar-check text-gym-gold mr-1"></i> Questa settimana: <b class="text-white">${week.thisWeek}/${week.goal}</b> allenamenti${week.streak > 1 ? ` · <b class="text-white">${week.streak}</b> settimane di fila` : ''}</p>
+            <p class="text-xs text-gray-500 mt-3">Le serie sono state azzerate per la prossima volta: pesi e record restano nello storico.</p>
+            <button type="button" class="sheet-close mt-5 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">Chiudi</button>`);
+        sheetBody.querySelector('.sheet-close').onclick = closeSheet;
+    }
+
+    // --- STATISTICHE SETTIMANALI ---
+    function mondayOf(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+    function weekStats() {
+        const sessions = loadJSON(SESS_KEY, []) || [];
+        const plan = loadJSON(PLAN_KEY, null);
+        const goal = parseInt(localStorage.getItem(GOAL_KEY), 10) || (plan && plan.profile && plan.profile.days) || 3;
+        const weeks = new Set(sessions.map(s => dayStr(mondayOf(new Date(s.d + 'T12:00:00')))));
+        const thisMonday = mondayOf(new Date());
+        const thisWeek = sessions.filter(s => new Date(s.d + 'T12:00:00') >= thisMonday).length;
+        let streak = 0;
+        const cursor = new Date(thisMonday);
+        if (!weeks.has(dayStr(cursor))) cursor.setDate(cursor.getDate() - 7); // la settimana in corso non interrompe la serie
+        while (weeks.has(dayStr(cursor))) { streak++; cursor.setDate(cursor.getDate() - 7); }
+        return { sessions, goal, thisWeek, streak };
+    }
+
+    // --- PAGINA PROGRESSI ---
+    let calMonth = new Date(); calMonth.setDate(1);
+    function openProgress() {
+        const { sessions, goal, thisWeek, streak } = weekStats();
+        const now = new Date();
+        const monthCount = sessions.filter(s => s.d.startsWith(`${now.getFullYear()}-${pad2(now.getMonth() + 1)}`)).length;
+        const bw = (loadJSON(BODY_KEY, []) || []).sort((a, b) => (a.d < b.d ? -1 : 1));
+        const records = Object.entries(workoutLog).map(([k, list]) => {
+            const best = list.reduce((m, e) => (e.w > (m ? m.w : 0) ? e : m), null);
+            return best ? { k, w: best.w, d: best.d, name: (best.n || k) } : null;
+        }).filter(Boolean).sort((a, b) => b.w - a.w).slice(0, 10);
+        const nameFor = k => {
+            for (const s of sectionsData) for (const d of s.days) for (const ex of d.exercises) if (exKey(ex) === k) return ex.name;
+            return k.charAt(0).toUpperCase() + k.slice(1);
+        };
+        const goalPct = Math.min(100, Math.round((thisWeek / goal) * 100));
+        const body = openSheet('I tuoi progressi', `
+            <div class="grid grid-cols-3 gap-2 mb-4">
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-2xl font-bold text-white">${monthCount}</p><p class="text-xs text-gray-500">questo mese</p></div>
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-2xl font-bold text-white">${streak}</p><p class="text-xs text-gray-500">settimane di fila</p></div>
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-2xl font-bold text-white">${sessions.length}</p><p class="text-xs text-gray-500">in totale</p></div>
+            </div>
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
+                <div class="flex justify-between items-center mb-2">
+                    <p class="text-sm text-gray-300">Obiettivo settimanale: <b class="text-white">${thisWeek}/${goal}</b></p>
+                    <span class="flex items-center gap-1">
+                        <button type="button" class="goal-minus w-8 h-8 rounded-full border border-gray-700 text-gray-300" aria-label="Diminuisci obiettivo">−</button>
+                        <button type="button" class="goal-plus w-8 h-8 rounded-full border border-gray-700 text-gray-300" aria-label="Aumenta obiettivo">+</button>
+                    </span>
+                </div>
+                <div class="h-2 rounded-full bg-gray-800 overflow-hidden"><div class="h-full bg-gym-gold rounded-full" style="width:${goalPct}%"></div></div>
+            </div>
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4 cal-slot"></div>
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
+                <p class="text-sm font-bold text-white mb-2"><i class="fas fa-weight-scale text-gym-gold mr-1"></i> Peso corporeo</p>
+                <div class="flex gap-2 mb-3">
+                    <input type="text" inputmode="decimal" class="bw-input flex-1 min-w-0 bg-gym-card border border-gray-700 rounded-lg px-3 py-2 text-white text-sm focus:border-gym-gold focus:outline-none" placeholder="Il tuo peso oggi (kg)" value="${bw.length ? String(bw[bw.length - 1].w).replace('.', ',') : ''}">
+                    <button type="button" class="bw-save px-4 py-2 rounded-lg bg-gym-gold text-black text-sm font-bold">Salva</button>
+                </div>
+                <div class="bw-chart"></div>
+            </div>
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
+                <p class="text-sm font-bold text-white mb-2"><i class="fas fa-trophy text-gym-gold mr-1"></i> Record personali</p>
+                ${records.length ? `<ul class="space-y-1">${records.map(r => `<li class="flex justify-between gap-3 text-sm"><span class="text-gray-300 truncate">${escapeHtml(nameFor(r.k))}</span><span class="text-white font-bold whitespace-nowrap">${escapeHtml(fmtKg(r.w))} <span class="text-gray-500 font-normal text-xs">${escapeHtml(fmtDay(r.d))}</span></span></li>`).join('')}</ul>` : '<p class="text-xs text-gray-500">Scrivi i pesi durante l\'allenamento: qui compariranno i tuoi massimi.</p>'}
+            </div>
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
+                <p class="text-sm font-bold text-white mb-2"><i class="fas fa-clock-rotate-left text-gym-gold mr-1"></i> Ultimi allenamenti</p>
+                ${sessions.length ? `<ul class="space-y-2">${sessions.slice().sort((a, b) => b.end - a.end).slice(0, 8).map(s => `<li class="text-sm flex justify-between gap-3"><span class="min-w-0"><span class="text-gray-500">${escapeHtml(fmtDay(s.d))}</span> <span class="text-gray-200">${escapeHtml(s.title)}</span></span><span class="text-gray-400 whitespace-nowrap">${s.minutes}' · ${s.sets} serie</span></li>`).join('')}</ul>` : '<p class="text-xs text-gray-500">A fine allenamento tocca "Termina allenamento": qui trovi lo storico.</p>'}
+            </div>
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800">
+                <p class="text-sm font-bold text-white mb-1"><i class="fas fa-shield-halved text-gym-gold mr-1"></i> Backup dei dati</p>
+                <p class="text-xs text-gray-500 mb-3">I dati stanno solo su questo telefono. Salva un backup (su Drive, WhatsApp o email) per non perderli se cambi telefono.</p>
+                <label class="flex items-center gap-2 text-xs text-gray-300 mb-3"><input type="checkbox" class="bk-media accent-yellow-500"> Includi le mie foto e i miei video (file più grande)</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button type="button" class="bk-export px-3 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-download mr-1"></i> Salva backup</button>
+                    <label class="px-3 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold text-center cursor-pointer"><i class="fas fa-upload mr-1"></i> Ripristina<input type="file" accept=".json,application/json" class="bk-import hidden"></label>
+                </div>
+                <button type="button" class="guide-open mt-3 w-full text-xs text-gray-500 underline">Rivedi la guida dell'app</button>
+            </div>`);
+
+        const setGoal = d => { localStorage.setItem(GOAL_KEY, String(Math.min(7, Math.max(1, goal + d)))); openProgress(); };
+        body.querySelector('.goal-minus').onclick = () => setGoal(-1);
+        body.querySelector('.goal-plus').onclick = () => setGoal(1);
+        renderCalendar(body.querySelector('.cal-slot'), sessions);
+        body.querySelector('.bw-chart').appendChild(lineChart(bw.slice(-20).map(e => ({ label: fmtDay(e.d), y: e.w })), 'kg', 'Il grafico compare dalla seconda pesata: pesati una volta a settimana, sempre alla stessa ora.'));
+        body.querySelector('.bw-save').onclick = () => {
+            const w = num(body.querySelector('.bw-input').value);
+            if (w < 30 || w > 300) { showToast('Scrivi un peso valido in kg'); return; }
+            const list = (loadJSON(BODY_KEY, []) || []).filter(e => e.d !== dayStr());
+            list.push({ d: dayStr(), w });
+            saveJSON(BODY_KEY, list);
+            showToast('Peso salvato');
+            openProgress();
+        };
+        body.querySelector('.bk-export').onclick = () => exportBackup(body.querySelector('.bk-media').checked);
+        body.querySelector('.bk-import').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); });
+        body.querySelector('.guide-open').onclick = () => openGuide(0);
+    }
+
+    function renderCalendar(slot, sessions) {
+        const y = calMonth.getFullYear(), m = calMonth.getMonth();
+        const done = new Set(sessions.map(s => s.d));
+        const first = (new Date(y, m, 1).getDay() + 6) % 7;
+        const days = new Date(y, m + 1, 0).getDate();
+        const today = dayStr();
+        let cells = '';
+        for (let i = 0; i < first; i++) cells += '<span></span>';
+        for (let d = 1; d <= days; d++) {
+            const ds = `${y}-${pad2(m + 1)}-${pad2(d)}`;
+            const on = done.has(ds);
+            cells += `<span class="h-9 flex items-center justify-center rounded-full text-sm ${on ? 'bg-gym-gold text-black font-bold' : (ds === today ? 'border border-gym-gold text-white' : 'text-gray-400')}" ${on ? 'aria-label="Allenamento fatto"' : ''}>${d}</span>`;
+        }
+        slot.innerHTML = `
+            <div class="flex justify-between items-center mb-3">
+                <button type="button" class="cal-prev w-8 h-8 rounded-full text-gray-400 hover:text-gym-gold" aria-label="Mese precedente"><i class="fas fa-chevron-left"></i></button>
+                <p class="text-sm font-bold text-white capitalize">${MONTHS[m]} ${y}</p>
+                <button type="button" class="cal-next w-8 h-8 rounded-full text-gray-400 hover:text-gym-gold" aria-label="Mese successivo"><i class="fas fa-chevron-right"></i></button>
+            </div>
+            <div class="grid grid-cols-7 gap-1 text-center text-[11px] text-gray-500 mb-1">${['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(d => `<span>${d}</span>`).join('')}</div>
+            <div class="grid grid-cols-7 gap-1">${cells}</div>`;
+        slot.querySelector('.cal-prev').onclick = () => { calMonth.setMonth(calMonth.getMonth() - 1); renderCalendar(slot, sessions); };
+        slot.querySelector('.cal-next').onclick = () => { calMonth.setMonth(calMonth.getMonth() + 1); renderCalendar(slot, sessions); };
+    }
+
+    // --- BACKUP ---
+    const blobToDataUrl = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
+    async function exportBackup(includeMedia) {
+        try {
+            const data = { app: 'GymAI', format: 1, version: APP_VERSION, exportedAt: new Date().toISOString(), storage: {}, media: [] };
+            for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith('gym_')) data.storage[k] = localStorage.getItem(k);
+            }
+            for (const [key, rec] of customMedia) {
+                if (rec.kind === 'youtube') data.media.push({ key, kind: 'youtube', ytId: rec.ytId });
+                else if (includeMedia && rec.blob) data.media.push({ key, kind: 'file', mime: rec.mime, name: rec.name, data: await blobToDataUrl(rec.blob) });
+            }
+            const name = `GymAI-backup-${dayStr()}.json`;
+            const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                try { await navigator.share({ files: [file], title: 'Backup GymAI' }); showToast('Backup pronto'); return; }
+                catch (e) { if (e && e.name === 'AbortError') return; }
+            }
+            const url = URL.createObjectURL(file);
+            const a = document.createElement('a');
+            a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            showToast('Backup scaricato');
+        } catch (e) {
+            console.error(e);
+            showToast('Non riesco a creare il backup');
+        }
+    }
+    async function importBackup(file) {
+        try {
+            const data = JSON.parse(await file.text());
+            if (!data || data.app !== 'GymAI' || typeof data.storage !== 'object') throw new Error('Questo file non è un backup di GymAI.');
+            if (!confirm(`Ripristino il backup del ${new Date(data.exportedAt).toLocaleDateString('it-IT')}? I dati attuali su questo telefono verranno sostituiti.`)) return;
+            Object.keys(localStorage).filter(k => k.startsWith('gym_')).forEach(k => localStorage.removeItem(k));
+            Object.entries(data.storage).forEach(([k, v]) => { if (k.startsWith('gym_')) localStorage.setItem(k, v); });
+            for (const m of data.media || []) {
+                if (m.kind === 'youtube') await MediaStore.put(m.key, { kind: 'youtube', ytId: m.ytId, savedAt: Date.now() });
+                else if (m.kind === 'file' && m.data) {
+                    const blob = await (await fetch(m.data)).blob();
+                    await MediaStore.put(m.key, { kind: 'file', blob, mime: m.mime || blob.type, name: m.name, savedAt: Date.now() });
+                }
+            }
+            localStorage.setItem(ONBOARD_KEY, '1');
+            location.reload();
+        } catch (e) {
+            console.error(e);
+            alert(e.message || 'Backup non valido.');
+        }
+    }
+
+    // --- GENERATORE DI SCHEDA ---
+    function chipGroup(name, options, value) {
+        return `<div class="flex flex-wrap gap-2" data-group="${name}">${options.map(([v, label, hint]) =>
+            `<button type="button" data-value="${v}" class="chip px-4 py-2 rounded-xl border text-sm font-bold transition text-left ${String(v) === String(value) ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300 hover:border-gym-gold'}">${label}${hint ? `<span class="block text-[11px] font-normal opacity-70">${hint}</span>` : ''}</button>`).join('')}</div>`;
+    }
+    function openGenerator(prefill) {
+        const plan = loadJSON(PLAN_KEY, null);
+        const p = Object.assign({ days: 3, goal: 'tonificare', body: 'normale', level: 0, age: '', weight: '', height: '', sex: '' }, (plan && plan.profile) || {}, prefill || {});
+        const field = (label, inner) => `<div class="mb-5"><p class="text-sm font-bold text-white mb-2">${label}</p>${inner}</div>`;
+        const input = (cls, ph, val, mode) => `<input type="text" inputmode="${mode}" class="${cls} w-full bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white focus:border-gym-gold focus:outline-none" placeholder="${ph}" value="${escapeHtml(val || '')}">`;
+        const body = openSheet('Crea la tua scheda', `
+            <p class="text-sm text-gray-400 mb-5">Rispondi a poche domande: preparo una scheda di 4 settimane con esercizi, serie, ripetizioni e recuperi.</p>
+            ${field('Quanti giorni a settimana vai in palestra?', chipGroup('days', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days))}
+            ${field('Il tuo obiettivo', chipGroup('goal', [['massa', 'Massa muscolare'], ['dimagrire', 'Dimagrire'], ['tonificare', 'Tonificare'], ['forza', 'Forza']], p.goal))}
+            ${field('La tua corporatura', chipGroup('body', [['magro', 'Magro', 'fatico a prendere peso'], ['normale', 'Normale'], ['robusto', 'Robusto', 'prendo peso facilmente']], p.body))}
+            ${field('Da quanto ti alleni?', chipGroup('level', [[0, 'Principiante', 'meno di 6 mesi'], [1, 'Intermedio', '6 mesi – 2 anni'], [2, 'Avanzato', 'più di 2 anni']], p.level))}
+            <div class="grid grid-cols-2 gap-3 mb-5">
+                <div><p class="text-sm font-bold text-white mb-2">Età</p>${input('g-age', 'anni', p.age, 'numeric')}</div>
+                <div><p class="text-sm font-bold text-white mb-2">Peso</p>${input('g-weight', 'kg', p.weight ? String(p.weight).replace('.', ',') : '', 'decimal')}</div>
+                <div><p class="text-sm font-bold text-white mb-2">Altezza <span class="font-normal text-gray-500">(facolt.)</span></p>${input('g-height', 'cm', p.height || '', 'numeric')}</div>
+                <div><p class="text-sm font-bold text-white mb-2">Sesso <span class="font-normal text-gray-500">(facolt.)</span></p>${chipGroup('sex', [['M', 'Uomo'], ['F', 'Donna']], p.sex)}</div>
+            </div>
+            <p class="g-error text-sm text-red-400 mb-3 hidden"></p>
+            <button type="button" class="g-submit w-full px-6 py-4 rounded-full bg-gym-gold text-black font-bold shadow-gold"><i class="fas fa-wand-magic-sparkles mr-2"></i>Crea la mia scheda</button>
+            <p class="text-[11px] text-gray-500 mt-3 text-center">Indicazioni generali, non mediche. Se hai problemi di salute o non ti alleni da tempo, senti prima il medico.</p>`);
+        const state = { days: p.days, goal: p.goal, body: p.body, level: p.level, sex: p.sex };
+        body.querySelectorAll('[data-group]').forEach(group => {
+            group.addEventListener('click', e => {
+                const chip = e.target.closest('.chip');
+                if (!chip) return;
+                const name = group.dataset.group;
+                const same = String(state[name]) === chip.dataset.value;
+                state[name] = name === 'sex' && same ? '' : chip.dataset.value; // il sesso si può deselezionare
+                group.querySelectorAll('.chip').forEach(c => {
+                    const on = String(state[name]) === c.dataset.value;
+                    c.className = c.className.replace(/bg-gym-gold text-black border-gym-gold|border-gray-700 text-gray-300 hover:border-gym-gold/, on ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300 hover:border-gym-gold');
+                });
+            });
+        });
+        body.querySelector('.g-submit').onclick = () => {
+            const err = body.querySelector('.g-error');
+            const age = parseInt(body.querySelector('.g-age').value, 10);
+            const weight = num(body.querySelector('.g-weight').value);
+            const height = num(body.querySelector('.g-height').value);
+            const fail = msg => { err.textContent = msg; err.classList.remove('hidden'); };
+            if (!(age >= 14 && age <= 90)) return fail('Scrivi un\'età tra 14 e 90 anni.');
+            if (!(weight >= 35 && weight <= 250)) return fail('Scrivi il peso in kg (tra 35 e 250).');
+            if (height && !(height >= 120 && height <= 230)) return fail('L\'altezza va in centimetri (es. 175).');
+            if (sectionsData.length && !(plan) && !confirm('Sostituisco la scheda attuale con quella nuova? Pesi, record e allenamenti fatti restano salvati.')) return;
+            const result = self.GymGenerator.generatePlan(Object.assign({}, state, { age, weight, height, cycle: prefill && prefill.cycle }));
+            saveJSON(PLAN_KEY, { profile: result.profile, advice: result.advice, createdAt: Date.now() });
+            if (weight) {
+                const list = (loadJSON(BODY_KEY, []) || []).filter(e => e.d !== dayStr());
+                list.push({ d: dayStr(), w: weight });
+                saveJSON(BODY_KEY, list);
+            }
+            setsProgress = {};
+            saveProgress();
+            saveSectionsToStorage(result.sections);
+            loadSavedBtn.classList.remove('hidden');
+            closeSheet();
+            renderSections(result.sections, 0, 0);
+            openAdvice(true);
+        };
+    }
+
+    function openAdvice(justCreated) {
+        const plan = loadJSON(PLAN_KEY, null);
+        if (!plan) return;
+        const a = plan.advice;
+        openSheet(justCreated ? 'La tua scheda è pronta 💪' : 'Il tuo piano', `
+            <p class="text-sm text-gym-goldLight mb-4">${escapeHtml(a.summary)}</p>
+            <p class="text-sm text-gray-300 mb-4">4 settimane: <b class="text-white">adattamento</b>, <b class="text-white">costruzione</b>, <b class="text-white">intensificazione</b> e ${plan.profile.level === 0 ? '<b class="text-white">consolidamento</b>' : '<b class="text-white">scarico</b>'}. Le trovi nel menu <i class="fas fa-bars text-gym-gold"></i>; ogni settimana l'app apre quella giusta.</p>
+            ${a.facts.length ? `<div class="grid grid-cols-1 gap-2 mb-4">${a.facts.map(f => `<div class="bg-gym-dark rounded-xl p-3 border border-gray-800 flex justify-between gap-3 items-center"><div><p class="text-sm text-gray-300">${escapeHtml(f.label)}</p><p class="text-[11px] text-gray-500">${escapeHtml(f.hint)}</p></div><p class="text-lg font-bold text-white whitespace-nowrap">${escapeHtml(f.value)}</p></div>`).join('')}</div>` : ''}
+            <ul class="space-y-2 mb-4">${a.tips.map(t => `<li class="text-sm text-gray-300 flex gap-2"><i class="fas fa-check text-gym-gold mt-1"></i><span>${escapeHtml(t)}</span></li>`).join('')}</ul>
+            <p class="text-[11px] text-gray-500">${escapeHtml(a.disclaimer)}</p>
+            <button type="button" class="sheet-close mt-5 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">${justCreated ? 'Inizia' : 'Chiudi'}</button>`);
+        sheetBody.querySelector('.sheet-close').onclick = closeSheet;
+    }
+
+    // Banner del piano generato (sopra i giorni)
+    const planBanner = $('planBanner');
+    function planWeekIndex(plan) { return Math.floor((Date.now() - plan.createdAt) / (7 * 86400000)); }
+    function renderPlanBanner() {
+        const plan = loadJSON(PLAN_KEY, null);
+        if (!plan || !sectionsData.length) { planBanner.classList.add('hidden'); return; }
+        const w = planWeekIndex(plan);
+        const finished = w >= 4;
+        planBanner.classList.remove('hidden');
+        planBanner.innerHTML = `
+            <div class="flex items-center gap-3 bg-gym-card border ${finished ? 'border-gym-gold' : 'border-gray-800'} rounded-2xl px-4 py-3 mb-4">
+                <i class="fas ${finished ? 'fa-flag-checkered' : 'fa-wand-magic-sparkles'} text-gym-gold"></i>
+                <div class="flex-1 min-w-0">
+                    <p class="text-sm font-bold text-white truncate">${finished ? 'Mese completato!' : `Il tuo piano · settimana ${Math.min(w, 3) + 1} di 4`}</p>
+                    <p class="text-xs text-gray-500 truncate">${escapeHtml(plan.advice.summary)}</p>
+                </div>
+                ${finished
+                    ? '<button type="button" class="pb-next px-3 py-2 rounded-full bg-gym-gold text-black text-xs font-bold whitespace-nowrap">Mese nuovo</button>'
+                    : '<button type="button" class="pb-advice px-3 py-2 rounded-full border border-gray-700 text-gray-300 text-xs font-bold whitespace-nowrap hover:border-gym-gold">Consigli</button>'}
+            </div>`;
+        const adv = planBanner.querySelector('.pb-advice');
+        if (adv) adv.onclick = () => openAdvice(false);
+        const next = planBanner.querySelector('.pb-next');
+        if (next) next.onclick = () => openGenerator({ cycle: (plan.profile.cycle || 0) + 1 });
+    }
+
+    // --- GUIDA INIZIALE ---
+    const GUIDE = [
+        ['🏋️', 'Benvenuto in GymAI', 'Carica la scheda della tua palestra (PDF o testo) oppure tocca <b>Crea la mia scheda</b>: rispondi a poche domande e la preparo io per 4 settimane.'],
+        ['✅', 'Durante l\'allenamento', 'Tocca i <b>cerchietti</b> quando finisci una serie: parte il timer di recupero. Scrivi il <b>peso</b> usato: l\'app ricorda l\'ultima volta e i tuoi record 🏆.'],
+        ['🎞️', 'Come si fa l\'esercizio', 'Tocca la <b>foto</b> dell\'esercizio per vedere l\'esecuzione, cercarlo su YouTube o aggiungere il <b>tuo video</b>.'],
+        ['📈', 'Progressi e backup', 'A fine seduta tocca <b>Termina allenamento</b>. Con <i class="fas fa-chart-simple text-gym-gold"></i> in alto trovi calendario, record, peso corporeo e il <b>backup</b> dei dati.']
+    ];
+    function openGuide(i) {
+        const [icon, title, text] = GUIDE[i];
+        const last = i === GUIDE.length - 1;
+        openSheet('Come funziona', `
+            <div class="text-center py-2">
+                <div class="text-5xl mb-4" aria-hidden="true">${icon}</div>
+                <h4 class="text-xl font-serif text-gym-gold mb-3">${title}</h4>
+                <p class="text-sm text-gray-300 leading-relaxed">${text}</p>
+                <div class="flex justify-center gap-2 mt-5" aria-hidden="true">${GUIDE.map((_, k) => `<span class="w-2 h-2 rounded-full ${k === i ? 'bg-gym-gold' : 'bg-gray-700'}"></span>`).join('')}</div>
+            </div>
+            <div class="flex gap-2 mt-6">
+                <button type="button" class="g-skip flex-1 px-4 py-3 rounded-full border border-gray-700 text-gray-400 font-bold">${last ? 'Chiudi' : 'Salta'}</button>
+                <button type="button" class="g-next flex-1 px-4 py-3 rounded-full bg-gym-gold text-black font-bold">${last ? 'Inizia' : 'Avanti'}</button>
+            </div>`, () => localStorage.setItem(ONBOARD_KEY, '1'));
+        sheetBody.querySelector('.g-skip').onclick = closeSheet;
+        sheetBody.querySelector('.g-next').onclick = () => (last ? closeSheet() : openGuide(i + 1));
+    }
+
+    $('progressBtn').onclick = () => { closeSidebar(); openProgress(); };
+    $('generateBtn').onclick = () => openGenerator();
 
     // --- INSTALLAZIONE PWA ---
     const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -1220,8 +1800,11 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     function showToast(text) {
         const t = document.createElement('div');
-        t.className = 'fixed left-1/2 -translate-x-1/2 transform z-50 whitespace-nowrap px-5 py-3 rounded-full bg-gym-gold text-black text-sm font-bold shadow-gold fade-in';
-        t.style.bottom = 'calc(1.5rem + env(safe-area-inset-bottom))';
+        document.querySelectorAll('.app-toast').forEach(o => o.remove());
+        t.className = 'app-toast fixed left-1/2 -translate-x-1/2 transform z-50 w-max text-center px-5 py-3 rounded-2xl bg-gym-gold text-black text-sm font-bold shadow-gold fade-in';
+        t.style.maxWidth = 'calc(100vw - 2rem)';
+        const timerUp = !restTimerBar.classList.contains('hidden');
+        t.style.bottom = `calc(${timerUp ? '6rem' : '1.5rem'} + env(safe-area-inset-bottom))`;
         t.setAttribute('role', 'status');
         t.innerHTML = `<i class="fas fa-circle-check mr-2"></i>${escapeHtml(text)}`;
         document.body.appendChild(t);
@@ -1236,8 +1819,15 @@ Stacchi 5x3 rec 3 min (usa cintura)
             loadSavedBtn.classList.remove('hidden');
             setsProgress = loadProgress();
             const pos = loadJSON(STORAGE_KEYS.position, { s: 0, d: 0 }) || {};
+            // Piano generato: avanza da solo alla settimana in corso
+            const plan = loadJSON(PLAN_KEY, null);
+            if (plan) {
+                const w = Math.min(3, planWeekIndex(plan));
+                if (w > (pos.s | 0)) { pos.s = w; pos.d = 0; }
+            }
             renderSections(saved, pos.s, pos.d);
         }
+        if (!localStorage.getItem(ONBOARD_KEY)) setTimeout(() => openGuide(0), 500);
     })();
 
     // Avvio completato: il "paracadute" in index.html non serve

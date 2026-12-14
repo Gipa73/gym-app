@@ -43,6 +43,22 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
 
+## Funzioni (1.6.0)
+- **Crea la mia scheda**: in prima pagina, per chi non ha una scheda. Chiede giorni a settimana, obiettivo
+  (massa, dimagrire, tonificare, forza), corporatura (magro, normale, robusto), esperienza, età, peso
+  e, facoltativi, altezza e sesso. Crea 4 settimane (adattamento, costruzione, intensificazione,
+  scarico/consolidamento) e dà consigli su proteine, acqua e recupero. Le regole sono in `js/generator.js`.
+  Ogni settimana l'app apre quella in corso; a fine mese propone il mese nuovo con esercizi variati.
+- **Registro pesi**: in ogni esercizio si scrivono kg e ripetizioni; quando si spunta una serie vengono
+  salvati. L'app mostra l'ultima volta, il record 🏆 e avvisa quando lo superi.
+- **Storico esercizio**: record, massimale stimato (formula di Epley), volume e grafico.
+- **Termina allenamento**: riepilogo con durata, serie, kg sollevati e nuovi record; azzera le serie per la volta dopo.
+- **Progressi** (icona in alto): allenamenti del mese, settimane di fila, obiettivo settimanale,
+  calendario, peso corporeo con grafico, record personali, ultimi allenamenti.
+- **Backup**: "Salva backup" crea un file .json (con o senza foto e video) da tenere su Drive/WhatsApp;
+  "Ripristina" lo ricarica, anche su un telefono nuovo.
+- **Guida iniziale** al primo avvio, rivedibile dalla pagina Progressi.
+
 ## Foto e video degli esercizi
 - Ogni esercizio riconosciuto mostra un'immagine di riferimento (posizione iniziale e finale) e i muscoli coinvolti.
   Le immagini sono incluse nell'app (`img/ex/`), quindi funzionano anche offline.

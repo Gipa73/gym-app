@@ -18,6 +18,7 @@ const APP_SHELL = [
     'js/app.js',
     'js/exercise-data.js',
     'js/exercise-library.js',
+    'js/generator.js',
     'js/version.js',
     'manifest.webmanifest',
     'vendor/fontawesome/css/fontawesome.min.css',
