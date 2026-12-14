@@ -1180,6 +1180,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     document.querySelectorAll('.app-credits').forEach(el => {
         el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymAI')}. Tutti i diritti riservati.</p>`
             + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '')
+            + `<p class="mt-1"><button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
             + `<button type="button" class="support-open mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gym-gold border-opacity-50 text-gym-gold font-bold text-xs hover:bg-gym-gold hover:text-black transition"><span aria-hidden="true">☕</span> Offrimi un caffè o una pizza <span aria-hidden="true">🍕</span></button>`;
     });
 
@@ -1201,6 +1202,9 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     document.addEventListener('click', e => {
         if (e.target.closest('.support-open')) { closeSidebar(); show(supportModal); }
+        if (e.target.closest('.repair-open') && window.__gymRepair) {
+            if (confirm("Ripristino la memoria offline dell'app. Schede, progressi e i tuoi video restano salvati. Continuo?")) window.__gymRepair();
+        }
     });
     closeSupportBtn.onclick = () => hide(supportModal);
     supportModal.addEventListener('click', e => { if (e.target === supportModal) hide(supportModal); });
@@ -1235,6 +1239,11 @@ Stacchi 5x3 rec 3 min (usa cintura)
             renderSections(saved, pos.s, pos.d);
         }
     })();
+
+    // Avvio completato: il "paracadute" in index.html non serve
+    window.__gymReady = true;
+    const repairBox = document.getElementById('repairBox');
+    if (repairBox) repairBox.remove();
 
     // Esposto per i test
     window.__gym = { parseWorkoutTextLocally, parseExerciseLine, parseRestToSeconds, libraryFor };

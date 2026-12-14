@@ -52,28 +52,19 @@ self.addEventListener('fetch', event => {
     const url = new URL(req.url);
     if (url.origin !== self.location.origin) return; // YouTube ecc. passano direttamente dalla rete
 
-    // Pagina: prima la rete (per avere sempre l'ultima versione), poi la cache se offline
-    if (req.mode === 'navigate') {
-        event.respondWith(
-            fetch(req)
-                .then(res => {
-                    const copy = res.clone();
-                    caches.open(CACHE_VERSION).then(c => c.put('./index.html', copy));
-                    return res;
-                })
-                .catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
-        );
-        return;
-    }
-
-    // Risorse statiche: prima la cache, poi la rete (e salva in cache)
-    event.respondWith(
-        caches.match(req, { ignoreSearch: true }).then(cached => cached || fetch(req).then(res => {
-            if (res.ok) {
-                const copy = res.clone();
-                caches.open(CACHE_VERSION).then(c => c.put(req, copy));
-            }
-            return res;
-        }))
-    );
+    // Tutti i file (pagina compresa) arrivano dalla STESSA versione in cache: niente mix tra versioni.
+    // Una nuova versione viene scaricata per intero in background e attivata con "Aggiorna".
+    event.respondWith((async () => {
+        const cache = await caches.open(CACHE_VERSION);
+        if (req.mode === 'navigate') {
+            const page = await cache.match('./index.html') || await cache.match('./');
+            if (page) return page;
+            try { return await fetch(req); } catch (e) { return new Response('Offline', { status: 503 }); }
+        }
+        const cached = await cache.match(req, { ignoreSearch: true });
+        if (cached) return cached;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());   // es. immagini degli esercizi
+        return res;
+    })());
 });
