@@ -22,6 +22,17 @@
         [/\b(calf|culf|polpacc)/, 'Standing_Calf_Raises'],
 
         // Gambe
+        // Corpo libero e casa - gambe
+        [/squat a corpo libero|squat libero|air squat/, 'Bodyweight_Squat'],
+        [/jump squat|squat con salto/, 'Freehand_Jump_Squat'],
+        [/split squat|affondi bulgari/, 'Split_Squats'],
+        [/affondi camminati|affondi a corpo libero|walking lunge/, 'Bodyweight_Walking_Lunge'],
+        [[/step ?-?up/, /manubri/], 'Dumbbell_Step_Ups'],
+        [/step ?-?up|salita sul gradino/, 'Step-up_with_Knee_Raise'],
+        [/ponte glutei a una gamba|ponte a una gamba|single leg (glute )?bridge/, 'Single_Leg_Glute_Bridge'],
+        [/ponte glutei|glute bridge/, 'Butt_Lift_Bridge'],
+        [/glute kickback|slanci (posteriori|indietro)/, 'Glute_Kickback'],
+        [/superman/, 'Superman'],
         [/leg ?press|\bpressa\b/, 'Leg_Press'],
         [/leg ?extension/, 'Leg_Extensions'],
         [[/leg ?curl/, /in piedi/], 'Standing_Leg_Curl'],
@@ -45,13 +56,25 @@
         [/hyperext|iperest/, 'Hyperextensions_Back_Extensions'],
 
         // Addome
+        [/mountain climber|scalatore/, 'Mountain_Climbers'],
+        [/plank laterale|side plank/, 'Side_Bridge'],
+        [/dead bug/, 'Dead_Bug'],
+        [/crunch (a )?bicicletta|bicycle/, 'Air_Bike'],
+        [/crunch inverso|reverse crunch/, 'Reverse_Crunch'],
         [/leg ?raise|alzate gambe|sollevamento gambe/, 'Flat_Bench_Lying_Leg_Raise'],
         [/plank|plunk/, 'Plank'],
         [/crunch|addom/, 'Crunches'],
 
         // Corpo libero
+        [/rematore inverso|trazioni australiane|inverted row/, 'Inverted_Row'],
+        [[/trazion|chin ?-?up/, /presa inversa|supin|chin/], 'Chin-Up'],
         [/trazion|pull ?-?ups?|chin ?-?up/, 'Pullups'],
+        [/dip su (sedia|panca)|dip alla panca|bench dip/, 'Bench_Dips'],
         [/\bdips?\b|parallele/, 'Parallel_Bar_Dip'],
+        [[/^(piegament|push ?-?ups?|flession)/, /inclinat|mani sul rialzo|mani su/], 'Incline_Push-Up'],
+        [[/^(piegament|push ?-?ups?|flession)/, /piedi rialzati|declinat/], 'Push-Ups_With_Feet_Elevated'],
+        [[/^(piegament|push ?-?ups?|flession)/, /larg/], 'Push-Up_Wide'],
+        [[/^(piegament|push ?-?ups?|flession)/, /verticale|handstand/], 'Handstand_Push-Ups'],
         [[/^(piegament|push ?-?ups?|flession)/, /strett|tricip|diamant/], 'Push-Ups_-_Close_Triceps_Position'],
         [/^(piegament|push ?-?ups?|flession)/, 'Pushups'],
 
@@ -113,6 +136,7 @@
         [/scrollat|shrug/, 'Dumbbell_Shrug'],
 
         // Panca / spinte petto (dopo le spalle, così "panca 90°" resta alle spalle)
+        [/manubri a terra|floor press/, 'Dumbbell_Floor_Press'],
         [[/spint|distension|panca|press/, /manubri/, /\b(30|45)\b|inclinat/], 'Incline_Dumbbell_Press'],
         [[/spint|distension|panca|press/, /manubri/], 'Dumbbell_Bench_Press'],
         [[/panca|bench/, /\b(30|45)\b|inclinat/], 'Barbell_Incline_Bench_Press_-_Medium_Grip'],

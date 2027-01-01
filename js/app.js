@@ -1554,7 +1554,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
         const input = (cls, ph, val, mode) => `<input type="text" inputmode="${mode}" class="${cls} w-full bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white focus:border-gym-gold focus:outline-none" placeholder="${ph}" value="${escapeHtml(val || '')}">`;
         const body = openSheet('Crea la tua scheda', `
             <p class="text-sm text-gray-400 mb-5">Rispondi a poche domande: preparo una scheda di 4 settimane con esercizi, serie, ripetizioni e recuperi.</p>
-            ${field('Quanti giorni a settimana vai in palestra?', chipGroup('days', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days))}
+            ${field('Dove ti alleni?', chipGroup('place', [['palestra', 'In palestra'], ['corpo_libero', 'Corpo libero', 'a casa o al parco, senza attrezzi'], ['casa_manubri', 'A casa con manubri']], p.place || 'palestra'))}
+            ${field('Quanti giorni a settimana ti alleni?', chipGroup('days', [[2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6']], p.days))}
             ${field('Il tuo obiettivo', chipGroup('goal', [['massa', 'Massa muscolare'], ['dimagrire', 'Dimagrire'], ['tonificare', 'Tonificare'], ['forza', 'Forza']], p.goal))}
             ${field('La tua corporatura', chipGroup('body', [['magro', 'Magro', 'fatico a prendere peso'], ['normale', 'Normale'], ['robusto', 'Robusto', 'prendo peso facilmente']], p.body))}
             ${field('Da quanto ti alleni?', chipGroup('level', [[0, 'Principiante', 'meno di 6 mesi'], [1, 'Intermedio', '6 mesi – 2 anni'], [2, 'Avanzato', 'più di 2 anni']], p.level))}
@@ -1564,23 +1565,13 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 <div><p class="text-sm font-bold text-white mb-2">Altezza <span class="font-normal text-gray-500">(facolt.)</span></p>${input('g-height', 'cm', p.height || '', 'numeric')}</div>
                 <div><p class="text-sm font-bold text-white mb-2">Sesso <span class="font-normal text-gray-500">(facolt.)</span></p>${chipGroup('sex', [['M', 'Uomo'], ['F', 'Donna']], p.sex)}</div>
             </div>
+            ${field('Vuoi anche il menù della settimana?', chipGroup('menu', [['no', 'No, grazie'], ['auto', 'Sì, in automatico'], ['frigo', 'Sì, con quello che ho in casa']], loadJSON('gym_menu', null) ? 'no' : 'auto'))}
             <p class="g-error text-sm text-red-400 mb-3 hidden"></p>
             <button type="button" class="g-submit w-full px-6 py-4 rounded-full bg-gym-gold text-black font-bold shadow-gold"><i class="fas fa-wand-magic-sparkles mr-2"></i>Crea la mia scheda</button>
             <p class="text-[11px] text-gray-500 mt-3 text-center">Indicazioni generali, non mediche. Se hai problemi di salute o non ti alleni da tempo, senti prima il medico.</p>`);
-        const state = { days: p.days, goal: p.goal, body: p.body, level: p.level, sex: p.sex };
-        body.querySelectorAll('[data-group]').forEach(group => {
-            group.addEventListener('click', e => {
-                const chip = e.target.closest('.chip');
-                if (!chip) return;
-                const name = group.dataset.group;
-                const same = String(state[name]) === chip.dataset.value;
-                state[name] = name === 'sex' && same ? '' : chip.dataset.value; // il sesso si può deselezionare
-                group.querySelectorAll('.chip').forEach(c => {
-                    const on = String(state[name]) === c.dataset.value;
-                    c.className = c.className.replace(/bg-gym-gold text-black border-gym-gold|border-gray-700 text-gray-300 hover:border-gym-gold/, on ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300 hover:border-gym-gold');
-                });
-            });
-        });
+        const state = { days: p.days, goal: p.goal, body: p.body, level: p.level, sex: p.sex, place: p.place || 'palestra', menu: loadJSON('gym_menu', null) ? 'no' : 'auto' };
+        body.querySelectorAll('[data-group="sex"]').forEach(g => { g.dataset.optional = '1'; }); // il sesso si può deselezionare
+        wireChips(body, state);
         body.querySelector('.g-submit').onclick = () => {
             const err = body.querySelector('.g-error');
             const age = parseInt(body.querySelector('.g-age').value, 10);
@@ -1604,7 +1595,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
             loadSavedBtn.classList.remove('hidden');
             closeSheet();
             renderSections(result.sections, 0, 0);
-            openAdvice(true);
+            if (state.menu && state.menu !== 'no') openFoodSetup({ mode: state.menu }, true);
+            else openAdvice(true);
         };
     }
 
@@ -1618,8 +1610,11 @@ Stacchi 5x3 rec 3 min (usa cintura)
             ${a.facts.length ? `<div class="grid grid-cols-1 gap-2 mb-4">${a.facts.map(f => `<div class="bg-gym-dark rounded-xl p-3 border border-gray-800 flex justify-between gap-3 items-center"><div><p class="text-sm text-gray-300">${escapeHtml(f.label)}</p><p class="text-[11px] text-gray-500">${escapeHtml(f.hint)}</p></div><p class="text-lg font-bold text-white whitespace-nowrap">${escapeHtml(f.value)}</p></div>`).join('')}</div>` : ''}
             <ul class="space-y-2 mb-4">${a.tips.map(t => `<li class="text-sm text-gray-300 flex gap-2"><i class="fas fa-check text-gym-gold mt-1"></i><span>${escapeHtml(t)}</span></li>`).join('')}</ul>
             <p class="text-[11px] text-gray-500">${escapeHtml(a.disclaimer)}</p>
-            <button type="button" class="sheet-close mt-5 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">${justCreated ? 'Inizia' : 'Chiudi'}</button>`);
+            ${loadJSON('gym_menu', null) ? '' : '<button type="button" class="adv-food mt-5 w-full px-6 py-3 border border-gym-gold text-gym-gold rounded-full font-bold"><i class="fas fa-utensils mr-2"></i>Crea anche il menù della settimana</button>'}
+            <button type="button" class="sheet-close mt-3 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">${justCreated ? 'Inizia' : 'Chiudi'}</button>`);
         sheetBody.querySelector('.sheet-close').onclick = closeSheet;
+        const af = sheetBody.querySelector('.adv-food');
+        if (af) af.onclick = () => openFoodSetup();
     }
 
     // Banner del piano generato (sopra i giorni)
@@ -1640,19 +1635,269 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 </div>
                 ${finished
                     ? '<button type="button" class="pb-next px-3 py-2 rounded-full bg-gym-gold text-black text-xs font-bold whitespace-nowrap">Mese nuovo</button>'
-                    : '<button type="button" class="pb-advice px-3 py-2 rounded-full border border-gray-700 text-gray-300 text-xs font-bold whitespace-nowrap hover:border-gym-gold">Consigli</button>'}
+                    : '<button type="button" class="pb-food px-3 py-2 rounded-full border border-gray-700 text-gray-300 text-xs font-bold whitespace-nowrap hover:border-gym-gold" aria-label="Menù della settimana"><i class="fas fa-utensils"></i></button><button type="button" class="pb-advice px-3 py-2 rounded-full border border-gray-700 text-gray-300 text-xs font-bold whitespace-nowrap hover:border-gym-gold">Consigli</button>'}
             </div>`;
+        const pf = planBanner.querySelector('.pb-food');
+        if (pf) pf.onclick = () => openFood();
         const adv = planBanner.querySelector('.pb-advice');
         if (adv) adv.onclick = () => openAdvice(false);
         const next = planBanner.querySelector('.pb-next');
         if (next) next.onclick = () => openGenerator({ cycle: (plan.profile.cycle || 0) + 1 });
     }
 
+    // --- ALIMENTAZIONE: MENÙ DELLA SETTIMANA ---
+    const FOOD_PREFS_KEY = 'gym_food_prefs', MENU_KEY = 'gym_menu', FOOD_PROFILE_KEY = 'gym_food_profile', SHOP_KEY = 'gym_shop_checked';
+    const Menu = self.GymMenu;
+
+    function multiChips(name, options, values) {
+        const set = new Set(values || []);
+        return `<div class="flex flex-wrap gap-2" data-multi="${name}">${options.map(([v, label]) =>
+            `<button type="button" data-value="${escapeHtml(v)}" aria-pressed="${set.has(v)}" class="chip px-3 py-2 rounded-xl border text-sm font-bold transition ${set.has(v) ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300 hover:border-gym-gold'}">${escapeHtml(label)}</button>`).join('')}</div>`;
+    }
+    function wireChips(root, state) {
+        root.querySelectorAll('[data-group]').forEach(group => {
+            group.addEventListener('click', e => {
+                const chip = e.target.closest('.chip');
+                if (!chip) return;
+                const name = group.dataset.group;
+                const same = String(state[name]) === chip.dataset.value;
+                state[name] = group.dataset.optional && same ? '' : chip.dataset.value;
+                group.querySelectorAll('.chip').forEach(c => setChip(c, String(state[name]) === c.dataset.value));
+                group.dispatchEvent(new CustomEvent('chipchange', { bubbles: true, detail: { name } }));
+            });
+        });
+        root.querySelectorAll('[data-multi]').forEach(group => {
+            const name = group.dataset.multi;
+            state[name] = new Set(state[name] || []);
+            group.addEventListener('click', e => {
+                const chip = e.target.closest('.chip');
+                if (!chip) return;
+                const v = chip.dataset.value;
+                if (state[name].has(v)) state[name].delete(v); else state[name].add(v);
+                setChip(chip, state[name].has(v));
+                group.dispatchEvent(new CustomEvent('chipchange', { bubbles: true, detail: { name } }));
+            });
+        });
+    }
+    function setChip(c, on) {
+        c.setAttribute('aria-pressed', String(on));
+        c.classList.toggle('bg-gym-gold', on); c.classList.toggle('text-black', on); c.classList.toggle('border-gym-gold', on);
+        c.classList.toggle('border-gray-700', !on); c.classList.toggle('text-gray-300', !on);
+    }
+
+    function foodProfile() {
+        const plan = loadJSON(PLAN_KEY, null);
+        return plan ? plan.profile : loadJSON(FOOD_PROFILE_KEY, null);
+    }
+
+    function openFoodSetup(prefill, fromPlan) {
+        const saved = loadJSON(FOOD_PREFS_KEY, null) || {};
+        const prefs = Object.assign({ diet: 'onnivoro', allergies: [], avoid: '', meals: 4, mode: 'auto', pantry: [] }, saved, prefill || {});
+        const plan = loadJSON(PLAN_KEY, null);
+        const fp = loadJSON(FOOD_PROFILE_KEY, null) || {};
+        const field = (label, inner, hint) => `<div class="mb-5"><p class="text-sm font-bold text-white mb-1">${label}</p>${hint ? `<p class="text-xs text-gray-500 mb-2">${hint}</p>` : '<div class="mb-2"></div>'}${inner}</div>`;
+        const groups = {};
+        Object.entries(Menu.INGREDIENTS).forEach(([id, x]) => {
+            if (Menu.isStaple(id)) return;
+            (groups[x[1]] = groups[x[1]] || []).push([id, x[0]]);
+        });
+        const pantryHtml = Object.keys(Menu.CATEGORIES).filter(c => groups[c]).map(c =>
+            `<div class="pantry-cat mb-3"><p class="text-xs text-gym-goldLight mb-2">${escapeHtml(Menu.CATEGORIES[c])}</p>${multiChips('pantry', groups[c].sort((a, b) => a[1].localeCompare(b[1], 'it')), prefs.pantry)}</div>`).join('');
+        const profileHtml = plan
+            ? `<p class="text-sm text-gray-300 bg-gym-dark border border-gray-800 rounded-xl p-3"><i class="fas fa-link text-gym-gold mr-1"></i> Porzioni calcolate dalla tua scheda: ${escapeHtml(String(plan.profile.weight).replace('.', ','))} kg · ${escapeHtml(self.GymGenerator.GOALS[plan.profile.goal].label.toLowerCase())}${plan.profile.height && plan.profile.sex ? '' : ' <span class="text-gray-500">(aggiungi altezza e sesso nella scheda per calorie su misura)</span>'}</p>`
+            : `<div class="grid grid-cols-3 gap-2 mb-3">
+                    <input type="text" inputmode="numeric" class="fp-age bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-sm focus:border-gym-gold focus:outline-none" placeholder="Età" value="${escapeHtml(fp.age || '')}">
+                    <input type="text" inputmode="decimal" class="fp-weight bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-sm focus:border-gym-gold focus:outline-none" placeholder="Peso kg" value="${escapeHtml(fp.weight || '')}">
+                    <input type="text" inputmode="numeric" class="fp-height bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-sm focus:border-gym-gold focus:outline-none" placeholder="Altezza cm" value="${escapeHtml(fp.height || '')}">
+               </div>
+               <div class="mb-3">${chipGroup('fsex', [['M', 'Uomo'], ['F', 'Donna']], fp.sex || '')}</div>
+               ${chipGroup('fgoal', [['massa', 'Massa'], ['dimagrire', 'Dimagrire'], ['tonificare', 'Tonificare'], ['forza', 'Forza']], fp.goal || 'tonificare')}`;
+
+        const body = openSheet(fromPlan ? 'Ultimo passo: il menù' : 'Il tuo menù della settimana', `
+            <p class="text-sm text-gray-400 mb-5">Preparo colazioni, pranzi, cene e spuntini per 7 giorni, con le porzioni adatte ai tuoi obiettivi e la lista della spesa.</p>
+            ${field('Come lo preparo?', chipGroup('mode', [['auto', 'In automatico', 'scelgo io piatti vari'], ['frigo', 'Con quello che ho in casa', 'scegli cosa hai in frigo e in dispensa']], prefs.mode))}
+            <div class="pantry-box ${prefs.mode === 'frigo' ? '' : 'hidden'} mb-5 bg-gym-dark border border-gray-800 rounded-xl p-3">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <p class="text-sm font-bold text-white">Cosa hai in casa? <span class="pantry-count text-gym-gold"></span></p>
+                </div>
+                <input type="search" class="pantry-search w-full bg-gym-card border border-gray-700 rounded-xl px-3 py-2 text-white text-sm mb-3 focus:border-gym-gold focus:outline-none" placeholder="Cerca un alimento...">
+                ${pantryHtml}
+                <p class="text-[11px] text-gray-500">Olio, sale, spezie e aglio li considero sempre in casa.</p>
+            </div>
+            ${field('Come mangi?', chipGroup('diet', Object.entries(Menu.DIETS), prefs.diet))}
+            ${field('Allergie e intolleranze', multiChips('allergies', Object.entries(Menu.ALLERGENS).map(([k, v]) => [k, v[0]]), prefs.allergies), 'Tocca tutte quelle che ti riguardano. Escludo gli alimenti che le contengono e, dove posso, li sostituisco.')}
+            ${field('Altro da evitare', `<input type="text" class="f-avoid w-full bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-sm focus:border-gym-gold focus:outline-none" placeholder="es. funghi, tonno, peperoni" value="${escapeHtml(prefs.avoid || '')}">`, 'Alimenti che non ti piacciono, separati da virgola.')}
+            ${field('Pasti al giorno', chipGroup('meals', [[3, '3', 'colazione, pranzo, cena'], [4, '4', '+ uno spuntino'], [5, '5', '+ due spuntini']], prefs.meals))}
+            ${field('Dati per le porzioni', profileHtml)}
+            <p class="f-error text-sm text-red-400 mb-3 hidden"></p>
+            <button type="button" class="f-submit w-full px-6 py-4 rounded-full bg-gym-gold text-black font-bold shadow-gold"><i class="fas fa-utensils mr-2"></i>Crea il menù</button>
+            <p class="text-[11px] text-gray-500 mt-3 text-center">Indicazioni generali, non mediche. Con allergie gravi, celiachia o patologie segui il medico o il nutrizionista e controlla sempre le etichette (anche le "tracce").</p>`);
+
+        const state = { mode: prefs.mode, diet: prefs.diet, meals: String(prefs.meals), allergies: prefs.allergies, pantry: prefs.pantry, fsex: fp.sex || '', fgoal: fp.goal || 'tonificare' };
+        body.querySelectorAll('[data-group="fsex"]').forEach(g => { g.dataset.optional = '1'; });
+        wireChips(body, state);
+        const pantryBox = body.querySelector('.pantry-box');
+        const countEl = body.querySelector('.pantry-count');
+        const updateCount = () => { countEl.textContent = state.pantry.size ? `(${state.pantry.size})` : ''; };
+        updateCount();
+        body.addEventListener('chipchange', e => {
+            if (e.detail.name === 'mode') pantryBox.classList.toggle('hidden', state.mode !== 'frigo');
+            if (e.detail.name === 'pantry') updateCount();
+        });
+        body.querySelector('.pantry-search').addEventListener('input', e => {
+            const q = e.target.value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            body.querySelectorAll('.pantry-box .chip').forEach(c => {
+                const t = c.textContent.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                c.classList.toggle('hidden', !!q && !t.includes(q));
+            });
+            body.querySelectorAll('.pantry-cat').forEach(cat => cat.classList.toggle('hidden', !cat.querySelector('.chip:not(.hidden)')));
+        });
+        body.querySelector('.f-submit').onclick = () => {
+            const err = body.querySelector('.f-error');
+            const fail = m => { err.textContent = m; err.classList.remove('hidden'); err.scrollIntoView({ block: 'center' }); };
+            if (state.mode === 'frigo' && state.pantry.size < 5) return fail('Seleziona almeno 5 alimenti che hai in casa, oppure scegli "In automatico".');
+            let profile = plan ? plan.profile : null;
+            if (!plan) {
+                const age = parseInt(body.querySelector('.fp-age').value, 10);
+                const weight = num(body.querySelector('.fp-weight').value);
+                const height = num(body.querySelector('.fp-height').value);
+                if (age && !(age >= 14 && age <= 90)) return fail('Scrivi un\'età tra 14 e 90 anni.');
+                if (weight && !(weight >= 35 && weight <= 250)) return fail('Scrivi il peso in kg (tra 35 e 250).');
+                if (height && !(height >= 120 && height <= 230)) return fail('L\'altezza va in centimetri (es. 175).');
+                profile = { age, weight, height, sex: state.fsex, goal: state.fgoal, days: 3 };
+                saveJSON(FOOD_PROFILE_KEY, profile);
+            }
+            const newPrefs = { diet: state.diet, allergies: [...state.allergies], avoid: body.querySelector('.f-avoid').value.trim(), meals: parseInt(state.meals, 10), mode: state.mode, pantry: [...state.pantry] };
+            saveJSON(FOOD_PREFS_KEY, newPrefs);
+            const menu = Menu.generateMenu(newPrefs, profile, Date.now() % 2147483647);
+            if (menu.problems.length) return fail('Con queste restrizioni non trovo abbastanza piatti adatti. Prova a togliere qualche alimento da evitare.');
+            saveJSON(MENU_KEY, menu);
+            localStorage.removeItem(SHOP_KEY);
+            openFood();
+        };
+    }
+
+    let foodDay = null;
+    function openFood(day) {
+        const menu = loadJSON(MENU_KEY, null);
+        if (!menu) { openFoodSetup(); return; }
+        const todayIdx = (new Date().getDay() + 6) % 7;
+        foodDay = day !== undefined ? day : (foodDay !== null ? foodDay : todayIdx);
+        const t = menu.targets;
+        const p = menu.prefs;
+        const allergyNames = (p.allergies || []).map(a => Menu.ALLERGENS[a] ? Menu.ALLERGENS[a][0].split(' (')[0].toLowerCase() : a);
+        const summary = [Menu.DIETS[p.diet], allergyNames.length ? 'senza ' + allergyNames.join(', ') : '', `${p.meals} pasti`, p.mode === 'frigo' ? 'da frigo e dispensa' : ''].filter(Boolean).join(' · ');
+        const details = menu.days[foodDay].meals.map((m, i) => ({ m, i, d: Menu.mealDetail(menu, m) }));
+        const dayK = details.reduce((s, x) => s + (x.d ? x.d.kcal : 0), 0);
+        const dayP = details.reduce((s, x) => s + (x.d ? x.d.p : 0), 0);
+        // media settimanale delle proteine, per il consiglio
+        let weekP = 0;
+        menu.days.forEach(d => d.meals.forEach(m => { const x = Menu.mealDetail(menu, m); if (x) weekP += x.p; }));
+        weekP = Math.round(weekP / 7);
+        const lowProtein = t.protein && weekP < t.protein * 0.85;
+        const ageDays = Math.floor((Date.now() - menu.createdAt) / 86400000);
+
+        const body = openSheet('Alimentazione', `
+            <div class="bg-gym-dark border border-gray-800 rounded-xl p-3 mb-3">
+                <p class="text-sm text-white font-bold">${t.kcal ? `Circa ${t.kcal.toLocaleString('it-IT')} kcal` : 'Porzioni standard'}${t.protein ? ` · ${t.protein} g di proteine` : ''} <span class="text-gray-500 font-normal">al giorno</span></p>
+                <p class="text-xs text-gray-500 mt-1">${escapeHtml(summary)}</p>
+                ${t.note ? `<p class="text-xs text-gym-goldLight mt-1">${escapeHtml(t.note)}</p>` : ''}
+            </div>
+            ${ageDays >= 7 ? `<button type="button" class="f-new w-full mb-3 px-4 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold"><i class="fas fa-calendar-plus mr-1"></i> È passata una settimana: crea il menù nuovo</button>` : ''}
+            <div class="flex gap-2 overflow-x-auto hide-scrollbar pb-2 mb-3">${Menu.DAYS.map((d, i) =>
+                `<button type="button" data-day="${i}" class="f-day whitespace-nowrap px-3 py-2 rounded-full text-xs font-bold border ${i === foodDay ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300'}">${d.slice(0, 3)}${i === todayIdx ? ' · oggi' : ''}</button>`).join('')}</div>
+            <div class="space-y-3">${details.map(({ m, i, d }) => !d ? '' : `
+                <div class="bg-gym-dark border border-gray-800 rounded-xl p-3">
+                    <div class="flex justify-between items-start gap-2">
+                        <div class="min-w-0">
+                            <p class="text-[11px] uppercase tracking-wider text-gym-gold font-bold">${escapeHtml(m.label)}</p>
+                            <p class="text-sm font-bold text-white leading-snug mt-0.5">${escapeHtml(d.n)}</p>
+                            <p class="text-xs text-gray-400 mt-0.5">${d.kcal} kcal · ${d.p} g proteine</p>
+                        </div>
+                        <button type="button" data-swap="${i}" class="f-swap flex-shrink-0 px-2 py-1.5 rounded-lg border border-gray-700 text-gray-400 text-xs hover:text-gym-gold hover:border-gym-gold" aria-label="Cambia ${escapeHtml(m.label)}"><i class="fas fa-rotate"></i> Cambia</button>
+                    </div>
+                    <ul class="mt-2 space-y-0.5">${d.ing.map(([id, g]) => `<li class="text-xs text-gray-300">• ${escapeHtml(Menu.ingredientLine(id, g))}</li>`).join('')}</ul>
+                    ${d.changes.length ? `<p class="text-[11px] text-gym-goldLight mt-2"><i class="fas fa-shield-halved mr-1"></i>${escapeHtml(d.changes.join(' · '))}</p>` : ''}
+                    ${d.missing.length ? `<p class="text-[11px] text-amber-400 mt-1"><i class="fas fa-cart-shopping mr-1"></i>Da comprare: ${escapeHtml(d.missing.map(id => Menu.INGREDIENTS[id][0].toLowerCase()).join(', '))}</p>` : (p.mode === 'frigo' ? '<p class="text-[11px] text-green-400 mt-1"><i class="fas fa-check mr-1"></i>Hai già tutto</p>' : '')}
+                </div>`).join('')}</div>
+            <p class="text-xs text-gray-400 mt-3 text-right">Totale ${Menu.DAYS[foodDay].toLowerCase()}: <b class="text-white">${dayK.toLocaleString('it-IT')} kcal</b> · <b class="text-white">${dayP} g</b> proteine</p>
+            ${lowProtein ? `<p class="text-xs text-gym-goldLight bg-gym-dark border border-gray-800 rounded-xl p-3 mt-3"><i class="fas fa-lightbulb text-gym-gold mr-1"></i>Con queste scelte le proteine sono in media ${weekP} g al giorno, un po' sotto l'obiettivo. ${p.diet === 'vegano' ? 'Aggiungi tofu, tempeh, edamame o un legume in più, oppure una bevanda di soia.' : 'Aggiungi uno yogurt greco, dei fiocchi di latte, un uovo o una porzione di legumi in più.'}</p>` : ''}
+            <ul class="text-[11px] text-gray-500 mt-3 space-y-1">
+                <li>• Pasta, riso e cereali sono a peso crudo; i legumi sono già cotti.</li>
+                <li>• Nei giorni di allenamento fai un pasto o uno spuntino 1-2 ore prima e bevi durante la seduta.</li>
+            </ul>
+            <div class="grid grid-cols-2 gap-2 mt-4">
+                <button type="button" class="f-shop col-span-2 px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-cart-shopping mr-1"></i> Lista della spesa</button>
+                <button type="button" class="f-regen px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold hover:border-gym-gold"><i class="fas fa-shuffle mr-1"></i> Nuovo menù</button>
+                <button type="button" class="f-edit px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold hover:border-gym-gold"><i class="fas fa-sliders mr-1"></i> Preferenze</button>
+            </div>`);
+
+        body.querySelectorAll('.f-day').forEach(b => { b.onclick = () => openFood(parseInt(b.dataset.day, 10)); });
+        body.querySelectorAll('.f-swap').forEach(b => {
+            b.onclick = () => {
+                if (Menu.swapMeal(menu, foodDay, parseInt(b.dataset.swap, 10))) { saveJSON(MENU_KEY, menu); localStorage.removeItem(SHOP_KEY); openFood(foodDay); }
+                else showToast('Non ho altre alternative adatte per questo pasto');
+            };
+        });
+        const regen = () => {
+            const m = Menu.generateMenu(menu.prefs, foodProfile() || {}, Date.now() % 2147483647);
+            saveJSON(MENU_KEY, m); localStorage.removeItem(SHOP_KEY); foodDay = null; openFood(); showToast('Menù nuovo pronto');
+        };
+        body.querySelector('.f-regen').onclick = regen;
+        const nw = body.querySelector('.f-new'); if (nw) nw.onclick = regen;
+        body.querySelector('.f-edit').onclick = () => openFoodSetup();
+        body.querySelector('.f-shop').onclick = openShopping;
+    }
+
+    function openShopping() {
+        const menu = loadJSON(MENU_KEY, null);
+        if (!menu) return;
+        const groups = Menu.shoppingList(menu);
+        const stored = loadJSON(SHOP_KEY, null);
+        const checked = new Set(stored && stored.menu === menu.createdAt ? stored.ids : []);
+        const toBuy = groups.map(g => ({ label: g.label, items: g.items.filter(i => !i.have) })).filter(g => g.items.length);
+        const have = groups.flatMap(g => g.items.filter(i => i.have));
+        const body = openSheet('Lista della spesa', `
+            <p class="text-xs text-gray-500 mb-3">Quantità per tutta la settimana. Spunta quello che hai già messo nel carrello.</p>
+            ${toBuy.length ? toBuy.map(g => `
+                <p class="text-xs text-gym-goldLight mt-4 mb-2">${escapeHtml(g.label)}</p>
+                <ul class="space-y-1">${g.items.map(i => `<li><label class="flex items-center gap-3 bg-gym-dark border border-gray-800 rounded-lg px-3 py-2 cursor-pointer">
+                    <input type="checkbox" data-id="${escapeHtml(i.id)}" class="shop-item w-5 h-5 accent-yellow-500" ${checked.has(i.id) ? 'checked' : ''}>
+                    <span class="flex-1 text-sm ${checked.has(i.id) ? 'line-through text-gray-500' : 'text-white'}">${escapeHtml(i.name)}</span>
+                    <span class="text-xs text-gray-400 whitespace-nowrap">${escapeHtml(i.qty)}</span></label></li>`).join('')}</ul>`).join('')
+            : '<p class="text-sm text-green-400"><i class="fas fa-check mr-1"></i>Hai già tutto in casa per questa settimana!</p>'}
+            ${have.length ? `<details class="mt-4"><summary class="text-xs text-gray-400 cursor-pointer">Già in casa (${have.length}): controlla di averne abbastanza</summary>
+                <ul class="mt-2 space-y-1">${have.map(i => `<li class="text-xs text-gray-400 flex justify-between gap-2"><span>${escapeHtml(i.name)}</span><span>${escapeHtml(i.qty)}</span></li>`).join('')}</ul></details>` : ''}
+            <p class="text-[11px] text-gray-500 mt-3">Olio, sale, spezie e aglio non sono in lista.</p>
+            <div class="grid grid-cols-2 gap-2 mt-4">
+                <button type="button" class="s-share px-3 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-share-nodes mr-1"></i> Condividi</button>
+                <button type="button" class="s-back px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold"><i class="fas fa-utensils mr-1"></i> Menù</button>
+            </div>`);
+        body.querySelectorAll('.shop-item').forEach(cb => cb.addEventListener('change', () => {
+            if (cb.checked) checked.add(cb.dataset.id); else checked.delete(cb.dataset.id);
+            saveJSON(SHOP_KEY, { menu: menu.createdAt, ids: [...checked] });
+            const label = cb.nextElementSibling;
+            label.classList.toggle('line-through', cb.checked); label.classList.toggle('text-gray-500', cb.checked); label.classList.toggle('text-white', !cb.checked);
+        }));
+        body.querySelector('.s-back').onclick = () => openFood();
+        body.querySelector('.s-share').onclick = async () => {
+            const text = 'Lista della spesa (GymApp)\n' + toBuy.map(g => `\n${g.label}:\n` + g.items.filter(i => !checked.has(i.id)).map(i => `- ${i.name}: ${i.qty}`).join('\n')).join('\n');
+            try {
+                if (navigator.share) { await navigator.share({ title: 'Lista della spesa', text }); return; }
+                await navigator.clipboard.writeText(text);
+                showToast('Lista copiata: incollala dove vuoi');
+            } catch (e) { if (!(e && e.name === 'AbortError')) showToast('Non riesco a condividere la lista'); }
+        };
+    }
+
+    $('foodBtn').onclick = () => { closeSidebar(); openFood(); };
+
     // --- GUIDA INIZIALE ---
     const GUIDE = [
         ['🏋️', 'Benvenuto in GymApp', 'Carica la scheda della tua palestra (PDF o testo) oppure tocca <b>Crea la mia scheda</b>: rispondi a poche domande e la preparo io per 4 settimane.'],
         ['✅', 'Durante l\'allenamento', 'Tocca i <b>cerchietti</b> quando finisci una serie: parte il timer di recupero. Scrivi il <b>peso</b> usato: l\'app ricorda l\'ultima volta e i tuoi record 🏆.'],
         ['🎞️', 'Come si fa l\'esercizio', 'Tocca la <b>foto</b> dell\'esercizio per vedere l\'esecuzione, cercarlo su YouTube o aggiungere il <b>tuo video</b>.'],
+        ['🥗', 'Alimentazione', 'Con <i class="fas fa-utensils text-gym-gold"></i> in alto crei il <b>menù della settimana</b>: in automatico o con quello che hai in frigo e in dispensa, rispettando dieta e allergie. C\'è anche la <b>lista della spesa</b>.'],
         ['📈', 'Progressi e backup', 'A fine seduta tocca <b>Termina allenamento</b>. Con <i class="fas fa-chart-simple text-gym-gold"></i> in alto trovi calendario, record, peso corporeo e il <b>backup</b> dei dati.']
     ];
     function openGuide(i) {

@@ -43,6 +43,23 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
 
+## Novità 1.7.0
+- **Dove ti alleni**: nella creazione della scheda scegli *In palestra*, *Corpo libero* (a casa o al parco,
+  senza attrezzi) o *A casa con manubri*. A corpo libero si progredisce con ripetizioni, lentezza e varianti
+  più difficili (piegamenti inclinati → classici → piedi rialzati, rematore inverso, ponte glutei, ecc.).
+- **Alimentazione** (icona 🍴 in alto): menù di 7 giorni con 3, 4 o 5 pasti.
+  - *In automatico* oppure *Con quello che ho in casa* (scegli gli alimenti di frigo e dispensa: l'app
+    preferisce i piatti che puoi fare subito e segna cosa manca).
+  - Dieta onnivora, pescetariana, vegetariana o vegana; i 14 allergeni da etichetta, con distinzione tra
+    intolleranza al lattosio e allergia al latte; alimenti da evitare scritti a mano.
+  - Sostituzioni automatiche (es. pasta senza glutine, latte senza lattosio, bevanda di soia) anche nel nome del piatto.
+  - Calorie (formula di Mifflin-St Jeor, correzioni prudenti e mai sotto il metabolismo di base; nessun deficit
+    sotto i 18 anni) e proteine dai dati della scheda; porzioni adattate a ogni pasto.
+  - Varietà settimanale in stile mediterraneo (pesce, legumi, carne bianca, poca carne rossa), pulsante
+    *Cambia* per ogni piatto, *Nuovo menù*, **lista della spesa** con spunte e condivisione.
+  - Si può creare insieme alla scheda ("Vuoi anche il menù della settimana?") o da solo.
+  - Dati: `js/food-data.js` (alimenti e ricette), logica: `js/menu.js`.
+
 ## Funzioni (1.6.0)
 - **Crea la mia scheda**: in prima pagina, per chi non ha una scheda. Chiede giorni a settimana, obiettivo
   (massa, dimagrire, tonificare, forza), corporatura (magro, normale, robusto), esperienza, età, peso

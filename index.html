@@ -68,6 +68,8 @@
     <script src="js/exercise-data.js" defer></script>
     <script src="js/exercise-library.js" defer></script>
     <script src="js/generator.js" defer></script>
+    <script src="js/food-data.js" defer></script>
+    <script src="js/menu.js" defer></script>
     <script src="vendor/pdfjs/pdf.min.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
@@ -81,6 +83,9 @@
             <h1 class="text-2xl font-serif font-bold text-white tracking-wider glow-text">GYM<span class="text-gym-gold">APP</span></h1>
         </div>
         <div class="flex gap-2 items-center">
+            <button id="foodBtn" class="text-gym-gold hover:text-white transition p-2" aria-label="Alimentazione e menù della settimana">
+                <i class="fas fa-utensils text-xl"></i>
+            </button>
             <button id="progressBtn" class="text-gym-gold hover:text-white transition p-2" aria-label="I tuoi progressi">
                 <i class="fas fa-chart-simple text-xl"></i>
             </button>
@@ -128,7 +133,7 @@
             <button id="generateBtn" class="w-full max-w-sm px-6 py-4 bg-gym-gold text-black rounded-2xl font-bold shadow-gold hover:shadow-lg transition mb-2">
                 <i class="fas fa-wand-magic-sparkles mr-2"></i>Non ho una scheda: creala per me
             </button>
-            <p class="text-xs text-gray-500 mb-6">giorni, obiettivo, corporatura, età e peso · 4 settimane</p>
+            <p class="text-xs text-gray-500 mb-6">palestra o corpo libero · 4 settimane · anche il menù</p>
 
             <label for="fileInput" class="w-full max-w-sm border-2 border-dashed border-gym-gold border-opacity-50 rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer hover:bg-gym-card transition duration-300 shadow-gold group mb-6">
                 <i class="fas fa-cloud-upload-alt text-4xl text-gym-gold mb-3 group-hover:scale-110 transition"></i>

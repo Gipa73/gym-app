@@ -61,6 +61,84 @@
         cardio: [{ n: 'Cardio: cyclette, ellittica o tapis roulant', cardio: true }]
     };
 
+    // A corpo libero (casa o parco). max = livello massimo (varianti facilitate per chi inizia)
+    const POOL_BW = {
+        squat: [
+            { n: 'Squat a corpo libero', c: true },
+            { n: 'Affondi bulgari (split squat)', c: true, min: 1 },
+            { n: 'Jump squat (squat con salto)', c: true, min: 1, jump: true }
+        ],
+        hinge: [
+            { n: 'Ponte glutei', c: true },
+            { n: 'Ponte glutei a una gamba', c: true, min: 1 },
+            { n: 'Superman a terra', c: false }
+        ],
+        glute: [{ n: 'Glute kickback a terra' }, { n: 'Ponte glutei a una gamba', min: 1 }],
+        lunge: [{ n: 'Affondi camminati a corpo libero', c: true }, { n: 'Step-up su gradino o sedia stabile', c: true }],
+        quadIso: [{ n: 'Step-up su gradino o sedia stabile', c: true }, { n: 'Squat a corpo libero' }],
+        hamIso: [{ n: 'Ponte glutei a una gamba', min: 1 }, { n: 'Ponte glutei' }],
+        calf: [{ n: 'Calf in piedi su un gradino' }],
+        hpush: [
+            { n: 'Piegamenti inclinati (mani sul rialzo)', c: true, max: 0 },
+            { n: 'Piegamenti sulle braccia', c: true },
+            { n: 'Piegamenti con piedi rialzati', c: true, min: 2 }
+        ],
+        incPush: [
+            { n: 'Piegamenti con piedi rialzati', c: true, min: 1 },
+            { n: 'Piegamenti sulle braccia', c: true }
+        ],
+        chestIso: [{ n: 'Piegamenti a presa larga' }],
+        vpull: [
+            { n: 'Trazioni alla sbarra', c: true, min: 1, note: 'Se non hai una sbarra fai il rematore inverso sotto un tavolo robusto.' },
+            { n: 'Rematore inverso sotto un tavolo', c: true }
+        ],
+        hpull: [
+            { n: 'Rematore inverso sotto un tavolo', c: true, note: 'Sdraiati sotto un tavolo robusto, afferra il bordo e tira il petto verso il piano.' },
+            { n: 'Superman a terra' }
+        ],
+        vpush: [
+            { n: 'Piegamenti a V (pike push-up)', c: true },
+            { n: 'Piegamenti in verticale al muro', c: true, min: 2 }
+        ],
+        latRaise: [{ n: 'Piegamenti a V (pike push-up)' }],
+        rearDelt: [{ n: 'Superman con braccia a Y' }],
+        biceps: [
+            { n: 'Trazioni presa inversa (chin-up)', min: 2 },
+            { n: 'Rematore inverso presa supina' }
+        ],
+        triceps: [{ n: 'Dip su sedia' }, { n: 'Piegamenti stretti (tricipiti)' }],
+        core: [
+            { n: 'Plank', core: 'time' }, { n: 'Mountain climber', core: 'time' }, { n: 'Plank laterale', core: 'time' },
+            { n: 'Crunch a bicicletta', core: 'reps' }, { n: 'Dead bug', core: 'reps' }, { n: 'Crunch inverso', core: 'reps' }
+        ],
+        cardio: [{ n: 'Circuito cardio: jumping jack, mountain climber e corsa sul posto', cardio: true, hiit: true }]
+    };
+
+    // A casa con manubri (e una sedia o panca)
+    const POOL_DB = {
+        squat: [{ n: 'Goblet squat con manubrio', c: true }, { n: 'Squat con manubri', c: true }, { n: 'Affondi bulgari (split squat)', c: true, min: 1 }],
+        hinge: [{ n: 'Stacchi rumeni con manubri', c: true }, { n: 'Ponte glutei', c: true }],
+        glute: [{ n: 'Ponte glutei a una gamba' }, { n: 'Affondi indietro con manubri', c: true }],
+        lunge: [{ n: 'Affondi con manubri', c: true }, { n: 'Step-up con manubri', c: true }],
+        quadIso: [{ n: 'Step-up con manubri', c: true }],
+        hamIso: [{ n: 'Ponte glutei a una gamba' }],
+        calf: [{ n: 'Calf con manubri' }],
+        hpush: [{ n: 'Spinte con manubri a terra', c: true }, { n: 'Piegamenti sulle braccia', c: true }],
+        incPush: [{ n: 'Piegamenti con piedi rialzati', c: true, min: 1 }, { n: 'Spinte con manubri a terra', c: true }],
+        chestIso: [{ n: 'Croci con manubri a terra' }, { n: 'Piegamenti a presa larga' }],
+        vpull: [{ n: 'Rematore con manubrio', c: true }, { n: 'Rematore inverso sotto un tavolo', c: true }],
+        hpull: [{ n: 'Rematore con due manubri a busto flesso', c: true }, { n: 'Rematore con manubrio', c: true }],
+        vpush: [{ n: 'Spinte con manubri in alto (shoulder press)', c: true }, { n: 'Arnold press', c: true, min: 1 }],
+        latRaise: [{ n: 'Alzate laterali con manubri' }],
+        rearDelt: [{ n: 'Alzate posteriori a busto flesso' }],
+        biceps: [{ n: 'Curl con manubri alternato' }, { n: 'Curl a martello' }],
+        triceps: [{ n: 'French press con manubri' }, { n: 'Dip su sedia' }],
+        core: POOL.core,
+        cardio: [{ n: 'Circuito cardio: jumping jack, mountain climber e corsa sul posto', cardio: true, hiit: true }]
+    };
+    const POOLS = { palestra: POOL, corpo_libero: POOL_BW, casa_manubri: POOL_DB };
+    const PLACES = { palestra: 'Palestra', corpo_libero: 'Corpo libero', casa_manubri: 'Casa con manubri' };
+
     // Giorni-tipo: elenco di schemi motori (gli extra si aggiungono con l'esperienza)
     const DAY_TYPES = {
         fbA: { name: 'Full body A', focus: 'tutto il corpo', slots: ['squat', 'hpush', 'hpull', 'vpush', 'hamIso', 'core'], extra: ['biceps', 'triceps'] },
@@ -100,19 +178,27 @@
     ];
 
     function pick(slot, variant, ctx, used) {
-        const pool = (POOL[slot] || []).filter(ex =>
-            (ex.min || 0) <= ctx.level &&
+        const home = ctx.place !== 'palestra';
+        const level = home && ctx.age >= 60 ? 0 : ctx.level; // a casa, dopo i 60 anni: varianti facilitate
+        const pool = ((POOLS[ctx.place] || POOL)[slot] || []).filter(ex =>
+            (ex.min || 0) <= level &&
+            (ex.max === undefined || level <= ex.max) &&
             !(ex.heavy && ctx.age >= 60) &&
-            !(ex.bw && ctx.age >= 65));
+            !(ex.jump && ctx.age >= 50) &&
+            !(!home && ex.bw && ctx.age >= 65));
         if (!pool.length) return null;
         for (let k = 0; k < pool.length; k++) {
             const ex = pool[(variant + k) % pool.length];
             if (!used.has(ex.n)) { used.add(ex.n); return ex; }
         }
-        return pool[variant % pool.length];
+        return null; // niente doppioni: lo spazio passa all'esercizio successivo
     }
 
     function prescribe(ex, slotIndex, p, week) {
+        if (ex.cardio && ex.hiit) {
+            const easy = p.level === 0 || p.age >= 50;
+            return { sets: easy ? '4' : '6', reps: easy ? '30s' : '40s', rest: easy ? '30s' : '20s', notes: easy ? 'Alterna gli esercizi a ritmo moderato; se serve cammina sul posto.' : 'Alterna gli esercizi al massimo ritmo che riesci a tenere.' };
+        }
         if (ex.cardio) {
             const min = p.goal === 'dimagrire' ? '20-25 min' : '15-20 min';
             return { sets: '1', reps: min, rest: '', notes: 'Ritmo costante: devi riuscire a parlare, ma con fatica.' };
@@ -124,6 +210,16 @@
         const g = GOALS[p.goal];
         let [sets, reps, rest] = ex.c ? g.comp : g.iso;
         const main = ex.c && slotIndex === 0;
+        let note = ex.note || '';
+
+        // Corpo libero: si progredisce con ripetizioni, lentezza e varianti più difficili
+        if (p.place === 'corpo_libero') {
+            const bwRx = { massa: [[4, '8-15', 75], [3, '12-20', 60]], forza: [[4, '5-8', 90], [3, '8-12', 60]], dimagrire: [[3, '15-20', 45], [3, '15-20', 30]], tonificare: [[3, '12-15', 60], [3, '15-20', 45]] }[p.goal];
+            [sets, reps, rest] = ex.c ? bwRx[0] : bwRx[1];
+            if (p.level === 0) { sets = Math.min(sets, 3); reps = ex.c ? '8-12' : '10-15'; }
+            if (p.goal === 'forza') note = [note, 'Scendi lentamente (3 secondi) e fermati 1 secondo in basso.'].filter(Boolean).join(' ');
+            if (main) note = [note, 'Quando superi il numero massimo di ripetizioni, passa alla variante più difficile.'].filter(Boolean).join(' ');
+        }
 
         if (p.goal === 'forza' && ex.c && !main) { reps = '6-8'; rest = 120; }
         if (p.body === 'magro') { if (ex.c) rest += 30; else sets -= 1; }
@@ -132,7 +228,7 @@
         if (p.level === 2 && main) sets += 1;
         if (p.age >= 45) { if (reps === '5' || reps === '6-8') reps = '8-10'; rest += 15; }
         if (p.age >= 60) sets = Math.min(sets, 3);
-        if (ex.bw && ex.n.startsWith('Piegamenti')) reps = p.level === 0 ? '6-10' : '10-15';
+        if (p.place === 'palestra' && ex.bw && ex.n.startsWith('Piegamenti')) reps = p.level === 0 ? '6-10' : '10-15';
 
         // Progressione mensile
         if (week === 0) sets -= 1;
@@ -141,7 +237,7 @@
         sets = Math.max(2, Math.min(sets, 6));
 
         const restLabel = rest >= 120 && rest % 60 === 0 ? `${rest / 60} min` : `${rest}s`;
-        return { sets: String(sets), reps, rest: restLabel, notes: '' };
+        return { sets: String(sets), reps, rest: restLabel, notes: note };
     }
 
     function generatePlan(input) {
@@ -154,6 +250,7 @@
             weight: parseFloat(String(input.weight).replace(',', '.')) || 0,
             height: parseFloat(String(input.height || '').replace(',', '.')) || 0,
             sex: input.sex === 'F' || input.sex === 'M' ? input.sex : '',
+            place: POOLS[input.place] ? input.place : 'palestra',
             cycle: parseInt(input.cycle, 10) || 0
         };
         const plan = schedule(p.days, p.level);
@@ -163,13 +260,17 @@
         // Esercizi scelti una volta sola per giorno-tipo: restano uguali tutto il mese, cambia la progressione
         const dayExercises = plan.map(([type, variant], dayIdx) => {
             const def = DAY_TYPES[type];
-            let slots = def.slots.concat(def.extra);
+            let slots = def.slots.concat(def.extra, ['core', 'calf', 'glute']);
             if (p.sex === 'F' && ['legs', 'lower', 'fbB'].includes(type)) slots.splice(2, 0, 'glute');
-            slots = slots.slice(0, perDay);
-            if (p.age >= 60 && !slots.includes('core')) slots[slots.length - 1] = 'core';
+            if (p.age >= 60 && !slots.slice(0, perDay).includes('core')) slots.splice(perDay - 1, 0, 'core');
             const used = new Set();
-            const chosen = slots.map(slot => pick(slot, variant + p.cycle, p, used)).filter(Boolean);
-            if (addCardio) chosen.push(POOL.cardio[0]);
+            const chosen = [];
+            for (const slot of slots) {
+                if (chosen.length >= perDay) break;
+                const ex = pick(slot, variant + p.cycle, p, used);
+                if (ex) chosen.push(ex);
+            }
+            if (addCardio) chosen.push((POOLS[p.place] || POOL).cardio[0]);
             const title = `Giorno ${dayIdx + 1} · ${def.name}${variant ? ' B' : ''}`;
             return { title, focus: def.focus, exercises: chosen };
         });
@@ -207,7 +308,7 @@
             facts.push({ label: 'BMI', value: bmi.toFixed(1).replace('.', ','), hint: `${cat} (indice indicativo: non distingue muscoli e grasso)` });
         }
         if (p.weight) {
-            const [lo, hi] = p.goal === 'massa' || p.goal === 'forza' ? [1.6, 2.2] : p.goal === 'dimagrire' ? [1.8, 2.2] : [1.4, 1.8];
+            const [lo, hi] = p.goal === 'massa' || p.goal === 'forza' ? [1.6, 2.0] : p.goal === 'dimagrire' ? [1.6, 2.0] : [1.2, 1.6];
             facts.push({ label: 'Proteine al giorno', value: `${round(p.weight * lo)}-${round(p.weight * hi)} g`, hint: `circa ${String(lo).replace('.', ',')}-${String(hi).replace('.', ',')} g per kg di peso` });
             const water = p.weight * 0.033;
             facts.push({ label: 'Acqua al giorno', value: `${water.toFixed(1).replace('.', ',')} l circa`, hint: 'di più nei giorni di allenamento e quando fa caldo' });
@@ -225,18 +326,21 @@
             tonificare: 'Per tonificare: ritmo controllato, recuperi brevi e poco tempo morto tra un esercizio e l\'altro.'
         };
         tips.push(goals[p.goal]);
-        if (p.level === 0) tips.push('Sei all\'inizio: chiedi all\'istruttore di controllare la tecnica dei primi allenamenti, soprattutto su squat e stacchi.');
+        if (p.place === 'palestra' && p.level === 0) tips.push('Sei all\'inizio: chiedi all\'istruttore di controllare la tecnica dei primi allenamenti, soprattutto su squat e stacchi.');
+        if (p.place === 'corpo_libero') tips.push('A corpo libero non servono attrezzi: ti bastano un tappetino, una sedia stabile e un tavolo robusto per il rematore inverso. Progredisci aumentando le ripetizioni e passando alle varianti più difficili.');
+        if (p.place === 'casa_manubri') tips.push('A casa con i manubri: meglio quelli regolabili, così aumenti il carico quando le ripetizioni diventano facili.');
+        if (p.place !== 'palestra' && p.level === 0) tips.push('Sei all\'inizio: guarda le immagini di ogni esercizio e curane la tecnica prima di aumentare le ripetizioni.');
         if (p.age >= 40) tips.push('Dopo i 40 anni il riscaldamento conta di più: dedica 10 minuti a mobilità e serie leggere.');
         if (p.age >= 60) tips.push('Ho escluso gli esercizi con bilanciere più impegnativi per la schiena: usa macchine e manubri con carichi controllati.');
         if (p.age < 18) tips.push('Sotto i 18 anni: carichi moderati e sempre con la supervisione di un istruttore.');
         tips.push('Dormi 7-9 ore: il muscolo cresce durante il recupero, non in palestra.');
         return {
-            summary: `${p.days} giorni · ${GOALS[p.goal].label} · ${BODY[p.body]} · ${LEVELS[p.level]}`,
+            summary: `${PLACES[p.place]} · ${p.days} giorni · ${GOALS[p.goal].label} · ${BODY[p.body]} · ${LEVELS[p.level]}`,
             facts,
             tips,
             disclaimer: 'Indicazioni generali, non mediche. Se non ti alleni da tempo o hai problemi di salute, fai prima un controllo medico.'
         };
     }
 
-    self.GymGenerator = { generatePlan, GOALS, BODY, LEVELS, POOL };
+    self.GymGenerator = { generatePlan, GOALS, BODY, LEVELS, POOL, POOLS, PLACES };
 })();
