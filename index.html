@@ -31,7 +31,7 @@
     <script src="js/food-data.js" defer></script>
     <script src="js/supplements.js" defer></script>
     <script src="js/menu.js" defer></script>
-    <script src="vendor/pdfjs/pdf.min.js" defer></script>
+    <script src="vendor/qrcode/qrcode.js" defer></script>
     <script src="js/app.js" defer></script>
 </head>
 <body class="app-height flex flex-col overflow-hidden bg-gym-dark">
@@ -52,6 +52,9 @@
             </button>
             <button id="installBtn" class="hidden px-3 py-2 rounded-full border border-gym-gold text-gym-gold text-sm font-bold hover:bg-gym-gold hover:text-black transition" aria-label="Installa app">
                 <i class="fas fa-download mr-1"></i> Installa
+            </button>
+            <button id="shareBtn" class="hidden text-gym-gold hover:text-white transition p-2" aria-label="Condividi la scheda">
+                <i class="fas fa-share-nodes text-xl"></i>
             </button>
             <button id="resetBtn" class="hidden text-gray-400 hover:text-white transition p-2" aria-label="Torna al caricamento scheda">
                 <i class="fas fa-sign-out-alt text-xl"></i>
@@ -103,8 +106,8 @@
 
             <label for="fileInput" class="w-full max-w-sm border-2 border-dashed border-gym-gold border-opacity-50 rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer hover:bg-gym-card transition duration-300 shadow-gold group mb-6">
                 <i class="fas fa-cloud-upload-alt text-4xl text-gym-gold mb-3 group-hover:scale-110 transition"></i>
-                <span class="text-gym-goldLight font-medium">Tocca per caricare (.txt, .pdf)</span>
-                <input type="file" id="fileInput" accept=".txt,.csv,.pdf,text/plain,text/csv,application/pdf" class="hidden">
+                <span class="text-gym-goldLight font-medium">Tocca per caricare (PDF, testo o scheda ricevuta)</span>
+                <input type="file" id="fileInput" accept=".txt,.csv,.pdf,.json,text/plain,text/csv,application/pdf,application/json" class="hidden">
             </label>
 
             <button id="pasteBtn" class="px-6 py-3 bg-gym-card border border-gray-700 text-gym-goldLight rounded-full font-bold hover:border-gym-gold transition duration-300 mb-4">
@@ -141,9 +144,14 @@
                     <h2 id="routineTitle" class="text-3xl font-serif text-gym-gold break-words">Il Tuo Workout</h2>
                     <p id="routineSubtitle" class="text-gray-400 text-sm mt-1"></p>
                 </div>
-                <button id="resetDayBtn" class="flex-shrink-0 px-3 py-2 rounded-lg border border-gray-700 text-gray-400 text-xs font-bold hover:border-gym-gold hover:text-gym-gold transition" aria-label="Azzera le serie di questo giorno">
-                    <i class="fas fa-rotate-left mr-1"></i> Azzera giorno
-                </button>
+                <div class="flex-shrink-0 flex flex-col gap-2 items-end">
+                    <button id="intervalBtn" class="px-3 py-2 rounded-lg border border-gym-gold border-opacity-60 text-gym-gold text-xs font-bold hover:bg-gym-gold hover:text-black transition" aria-label="Timer a intervalli">
+                        <i class="fas fa-stopwatch mr-1"></i> Timer
+                    </button>
+                    <button id="resetDayBtn" class="px-3 py-2 rounded-lg border border-gray-700 text-gray-400 text-xs font-bold hover:border-gym-gold hover:text-gym-gold transition" aria-label="Azzera le serie di questo giorno">
+                        <i class="fas fa-rotate-left mr-1"></i> Azzera giorno
+                    </button>
+                </div>
             </div>
 
             <div id="routineContainer" class="space-y-4"></div>

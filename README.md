@@ -46,6 +46,20 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
 
+## Novità 1.9.0
+- **Timer a intervalli** (pulsante "Timer" sopra gli esercizi, oppure "Avvia timer" sugli esercizi a tempo):
+  Tabata 20/10, 40/20, 30/30, EMOM o personalizzato; fasi colorate, bip negli ultimi 3 secondi,
+  vibrazione, pausa, schermo sempre acceso, preciso anche se il telefono rallenta l'app.
+- **Condividi la scheda** (icona in alto): file da inviare, link e, per le schede brevi, codice QR.
+  Si condividono solo gli esercizi: niente pesi, storico o dati personali. Nel link la scheda sta dopo il `#`
+  (compressa), quindi non passa da nessun server. Chi la riceve la apre dal link/QR o caricando il file.
+  Il QR compare solo sotto i ~650 caratteri, perché i codici più fitti non si leggono bene con la fotocamera.
+- **Misure del corpo** (vita, fianchi, petto, braccio, coscia) con differenze e grafici nella pagina Progressi.
+- **Foto dei progressi**: ridimensionate e salvate solo sul telefono, confronto prima/dopo, incluse nel backup
+  se si sceglie "Includi foto e video".
+- **Lettore PDF aggiornato a pdf.js 6.5.438** (versione senza la vulnerabilità CVE-2024-4367), caricato solo
+  quando serve. Codici QR: libreria qrcode-generator (MIT).
+
 ## Sicurezza e privacy (1.8.1)
 - **Nessun server**: tutti i dati (schede, pesi, peso corporeo, età, allergie, menù, integratori, foto e video)
   restano nel browser del telefono. Niente account, pubblicità, statistiche o tracciamento.
@@ -56,8 +70,7 @@ Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero)
   `sanitizeData`: niente `<` `>` nelle stringhe, solo numeri validi, niente chiavi pericolose.
 - **Backup**: password facoltativa (AES-GCM 256 con chiave PBKDF2-SHA-256, 250.000 iterazioni). Il ripristino
   accetta solo chiavi `gym_*`, solo foto/video contenuti nel file (nessun indirizzo esterno) e scarta i valori non validi.
-- **pdf.js**: `isEvalSupported: false`, mitigazione della vulnerabilità CVE-2024-4367.
-  Da valutare in futuro l'aggiornamento a pdf.js 4.2.67 o successivo.
+- **pdf.js 6.5.438**: versione corrente, non affetta da CVE-2024-4367 (in più `isEvalSupported: false`).
 - **Privacy** (link in fondo alla pagina) spiega dove stanno i dati; **Cancella tutti i miei dati** elimina
   memoria, foto e video, cache e service worker.
 - Nota: GitHub Pages, come ogni hosting, registra dati tecnici delle visite (es. indirizzo IP).

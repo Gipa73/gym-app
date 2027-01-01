@@ -1,13 +1,20 @@
 /* Versione e copyright di GymApp.
    Per pubblicare un aggiornamento basta cambiare APP_VERSION:
    il service worker crea una cache nuova e sui telefoni compare "Nuova versione disponibile". */
-self.APP_VERSION = '1.8.2';
+self.APP_VERSION = '1.9.0';
 self.APP_COPYRIGHT_YEAR = '2026';
 self.APP_COPYRIGHT_OWNER = 'Papa Gianpaolo';
 
 /* Novità di ogni versione (la più recente in alto), mostrate nell'avviso di aggiornamento e dopo l'aggiornamento.
    Quando pubblichi una nuova versione aggiungi qui una voce con frasi brevi e semplici. */
 self.APP_CHANGELOG = [
+    { v: '1.9.0', items: [
+        'Timer a intervalli per circuiti, Tabata e plank: tocca "Timer" o "Avvia timer" sugli esercizi a tempo',
+        'Condividi la scheda con un amico: file, link o codice QR (solo gli esercizi, nessun dato personale)',
+        'Misure del corpo (vita, fianchi, petto, braccio, coscia) con grafici nella pagina Progressi',
+        'Foto dei progressi salvate solo sul telefono, con confronto prima e dopo',
+        'Lettore dei PDF aggiornato all\'ultima versione, più sicuro e caricato solo quando serve'
+    ] },
     { v: '1.8.2', items: [
         'Quando esce un aggiornamento vedi subito le novità, e dopo averlo installato trovi il riepilogo completo',
         'Link "Novità" in fondo alla pagina per rileggerle quando vuoi'

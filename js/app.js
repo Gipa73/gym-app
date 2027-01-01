@@ -496,6 +496,7 @@
         hide(uploadContainer, null);
         show(appContainer);
         resetBtn.classList.remove('hidden');
+        $('shareBtn').classList.remove('hidden');
         menuBtn.classList.toggle('hidden', sectionsData.length <= 1);
 
         currentSectionIndex = Math.min(Math.max(0, sectionIdx | 0), sectionsData.length - 1);
@@ -591,6 +592,15 @@
 
             const logRow = buildLogRow(ex);
             if (logRow) card.appendChild(logRow);
+            const iv = !logRow ? intervalFromExercise(ex) : null;
+            if (iv) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'mt-4 w-full px-4 py-2.5 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold hover:bg-gym-gold hover:text-black transition';
+                b.innerHTML = `<i class="fas fa-stopwatch mr-1"></i> Avvia timer · ${iv.rounds} × ${iv.work}"${iv.rest ? ` / ${iv.rest}" pausa` : ''}`;
+                b.onclick = () => openIntervalSetup(Object.assign({ prep: 10 }, iv));
+                card.appendChild(b);
+            }
 
             // Cerchietti delle serie
             const setsContainer = document.createElement('div');
@@ -703,6 +713,23 @@
                 if (fn === O.save) stack.push(ctm);
                 else if (fn === O.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
                 else if (fn === O.transform) ctm = mulMatrix(ctm, args);
+                else if (fn === O.constructPath && typeof args[0] === 'number' && Array.isArray(args[1])) {
+                    // pdf.js 5+: [operazione di disegno, [percorso], limiti]; percorso = sequenza piatta
+                    // 0 moveTo(x,y) · 1 lineTo(x,y) · 2 curveTo(6 numeri) · 3 quadraticCurveTo(4) · 4 closePath
+                    for (const path of args[1]) {
+                        if (!path) continue;
+                        let k = 0, cur = null, start = null;
+                        while (k < path.length) {
+                            const op = path[k++];
+                            if (op === 0) { cur = start = pt(path[k], path[k + 1]); k += 2; }
+                            else if (op === 1) { const nx = pt(path[k], path[k + 1]); if (cur) addSeg(cur, nx); cur = nx; k += 2; }
+                            else if (op === 2) { cur = pt(path[k + 4], path[k + 5]); k += 6; }
+                            else if (op === 3) { cur = pt(path[k + 2], path[k + 3]); k += 4; }
+                            else if (op === 4) { if (cur && start) addSeg(cur, start); cur = start; }
+                            else break; // formato sconosciuto
+                        }
+                    }
+                }
                 else if (fn === O.constructPath) {
                     const [ops, c] = args;
                     let k = 0, cur = null;
@@ -732,11 +759,21 @@
         });
     }
 
+    // pdf.js 6 (versione corrente, senza la vulnerabilità CVE-2024-4367): caricato solo quando serve
+    let pdfjsPromise = null;
+    function loadPdfjs() {
+        if (!pdfjsPromise) {
+            pdfjsPromise = import(new URL('vendor/pdfjs/pdf.min.js', document.baseURI).href).then(mod => {
+                mod.GlobalWorkerOptions.workerSrc = new URL('vendor/pdfjs/pdf.worker.min.js', document.baseURI).href;
+                return mod;
+            }).catch(err => { pdfjsPromise = null; throw new Error('Lettore PDF non disponibile: ricarica la pagina e riprova.'); });
+        }
+        return pdfjsPromise;
+    }
+
     async function extractPdfText(arrayBuffer) {
-        if (typeof pdfjsLib === 'undefined') throw new Error('Lettore PDF non disponibile. Ricarica la pagina.');
-        pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
-        // isEvalSupported: false = mitigazione della vulnerabilità CVE-2024-4367 di pdf.js
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer), isEvalSupported: false, enableXfa: false }).promise;
+        const pdfjsLib = await loadPdfjs();
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer), enableXfa: false, isEvalSupported: false }).promise;
         const out = [];
         let cols = null; // posizioni x delle colonne della tabella
 
@@ -828,6 +865,14 @@
                 if (!text.trim()) throw new Error("Il PDF sembra vuoto o è una scansione senza testo selezionabile.");
                 loadingText.textContent = 'Sto organizzando la scheda...';
                 processText(text);
+            } else if (ext === 'json' || file.type === 'application/json') {
+                hideLoading();
+                if (file.size > 400 * 1024 * 1024) throw new Error('File troppo grande.');
+                let obj;
+                try { obj = JSON.parse(await file.text()); } catch (e) { throw new Error('File non valido.'); }
+                if (obj && obj.kind === 'scheda') importSharedScheda(obj);
+                else if (obj && (obj.storage || obj.encrypted)) importBackup(file);
+                else throw new Error('Questo file non è una scheda né un backup di GymApp.');
             } else if (['txt', 'csv', 'md', 'text'].includes(ext) || file.type.startsWith('text/')) {
                 const text = await file.text();
                 processText(text, ext === 'csv');
@@ -876,6 +921,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
         hide(appContainer);
         show(uploadContainer, null);
         resetBtn.classList.add('hidden');
+        $('shareBtn').classList.add('hidden');
         menuBtn.classList.add('hidden');
         loadSavedBtn.classList.toggle('hidden', !loadSectionsFromStorage());
     };
@@ -888,16 +934,20 @@ Stacchi 5x3 rec 3 min (usa cintura)
         let dbPromise = null;
         const open = () => dbPromise || (dbPromise = new Promise((resolve, reject) => {
             if (!('indexedDB' in window)) { reject(new Error('Archivio non disponibile')); return; }
-            const req = indexedDB.open('gymai-media', 1);
-            req.onupgradeneeded = () => req.result.createObjectStore('media');
+            const req = indexedDB.open('gymai-media', 2);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
+                if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos'); // foto dei progressi
+            };
             req.onsuccess = () => resolve(req.result);
             req.onerror = () => reject(req.error);
         }));
-        const run = async (mode, fn) => {
+        const run = async (mode, fn, store = 'media') => {
             const db = await open();
             return new Promise((resolve, reject) => {
-                const tx = db.transaction('media', mode);
-                const req = fn(tx.objectStore('media'));
+                const tx = db.transaction(store, mode);
+                const req = fn(tx.objectStore(store));
                 tx.oncomplete = () => resolve(req ? req.result : undefined);
                 tx.onerror = () => reject(tx.error);
                 tx.onabort = () => reject(tx.error || new Error('Salvataggio annullato'));
@@ -906,6 +956,17 @@ Stacchi 5x3 rec 3 min (usa cintura)
         return {
             put: (key, value) => run('readwrite', st => st.put(value, key)),
             del: key => run('readwrite', st => st.delete(key)),
+            putPhoto: (key, value) => run('readwrite', st => st.put(value, key), 'photos'),
+            delPhoto: key => run('readwrite', st => st.delete(key), 'photos'),
+            async photos() {
+                const db = await open();
+                return new Promise((resolve, reject) => {
+                    const out = [];
+                    const req = db.transaction('photos').objectStore('photos').openCursor();
+                    req.onsuccess = () => { const c = req.result; if (c) { if (c.value && c.value.blob) out.push({ key: c.key, value: c.value }); c.continue(); } else resolve(out); };
+                    req.onerror = () => reject(req.error);
+                });
+            },
             async loadAll() {
                 const db = await open();
                 return new Promise((resolve, reject) => {
@@ -1446,6 +1507,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 </div>
                 <div class="bw-chart"></div>
             </div>
+            ${measuresCardHtml()}
+            <div class="ph-slot"></div>
             <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
                 <p class="text-sm font-bold text-white mb-2"><i class="fas fa-trophy text-gym-gold mr-1"></i> Record personali</p>
                 ${records.length ? `<ul class="space-y-1">${records.map(r => `<li class="flex justify-between gap-3 text-sm"><span class="text-gray-300 truncate">${escapeHtml(nameFor(r.k))}</span><span class="text-white font-bold whitespace-nowrap">${escapeHtml(fmtKg(r.w))} <span class="text-gray-500 font-normal text-xs">${escapeHtml(fmtDay(r.d))}</span></span></li>`).join('')}</ul>` : '<p class="text-xs text-gray-500">Scrivi i pesi durante l\'allenamento: qui compariranno i tuoi massimi.</p>'}
@@ -1457,7 +1520,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
             <div class="bg-gym-dark rounded-xl p-4 border border-gray-800">
                 <p class="text-sm font-bold text-white mb-1"><i class="fas fa-shield-halved text-gym-gold mr-1"></i> Backup dei dati</p>
                 <p class="text-xs text-gray-500 mb-3">I dati stanno solo su questo telefono. Salva un backup (su Drive, WhatsApp o email) per non perderli se cambi telefono.</p>
-                <label class="flex items-center gap-2 text-xs text-gray-300 mb-2"><input type="checkbox" class="bk-media accent-yellow-500"> Includi le mie foto e i miei video (file più grande)</label>
+                <label class="flex items-center gap-2 text-xs text-gray-300 mb-2"><input type="checkbox" class="bk-media accent-yellow-500"> Includi foto e video (esercizi e progressi: file più grande)</label>
                 <input type="password" autocomplete="new-password" class="bk-pass w-full bg-gym-card border border-gray-700 rounded-lg px-3 py-2 text-white text-sm mb-1 focus:border-gym-gold focus:outline-none" placeholder="Password per proteggerlo (facoltativa)">
                 <p class="text-[11px] text-gray-500 mb-3">Il backup contiene peso, allergie e allenamenti: con una password nessuno può leggerlo. Se la dimentichi non si può recuperare.</p>
                 <div class="grid grid-cols-2 gap-2">
@@ -1472,6 +1535,9 @@ Stacchi 5x3 rec 3 min (usa cintura)
         body.querySelector('.goal-minus').onclick = () => setGoal(-1);
         body.querySelector('.goal-plus').onclick = () => setGoal(1);
         renderCalendar(body.querySelector('.cal-slot'), sessions);
+        wireMeasures(body);
+        const phSlot = body.querySelector('.ph-slot');
+        photosCardHtml().then(html => { if (phSlot.isConnected) { phSlot.innerHTML = html; wirePhotos(phSlot); } });
         body.querySelector('.bw-chart').appendChild(lineChart(bw.slice(-20).map(e => ({ label: fmtDay(e.d), y: e.w })), 'kg', 'Il grafico compare dalla seconda pesata: pesati una volta a settimana, sempre alla stessa ora.'));
         body.querySelector('.bw-save').onclick = () => {
             const w = num(body.querySelector('.bw-input').value);
@@ -1544,6 +1610,10 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 const k = localStorage.key(i);
                 if (k && k.startsWith('gym_')) data.storage[k] = localStorage.getItem(k);
             }
+            if (includeMedia) {
+                data.photos = [];
+                try { for (const p of await MediaStore.photos()) data.photos.push({ key: p.key, d: p.value.d, data: await blobToDataUrl(p.value.blob) }); } catch (e) { /* nessuna foto */ }
+            }
             for (const [key, rec] of customMedia) {
                 if (rec.kind === 'youtube') data.media.push({ key, kind: 'youtube', ytId: rec.ytId });
                 else if (includeMedia && rec.blob) data.media.push({ key, kind: 'file', mime: rec.mime, name: rec.name, data: await blobToDataUrl(rec.blob) });
@@ -1598,6 +1668,12 @@ Stacchi 5x3 rec 3 min (usa cintura)
                     if (!/^(image|video)\//.test(blob.type)) continue;
                     await MediaStore.put(key, { kind: 'file', blob, mime: blob.type, name: String(m.name || '').replace(/[<>]/g, '').slice(0, 200), savedAt: Date.now() });
                 }
+            }
+            for (const ph of Array.isArray(data.photos) ? data.photos : []) {
+                if (!ph || typeof ph.key !== 'string' || !/^p\d{1,16}$/.test(ph.key) || !/^\d{4}-\d{2}-\d{2}$/.test(ph.d || '')) continue;
+                if (typeof ph.data !== 'string' || !/^data:image\/[\w.+-]+;base64,/.test(ph.data)) continue;
+                const blob = await (await fetch(ph.data)).blob();
+                if (/^image\//.test(blob.type)) await MediaStore.putPhoto(ph.key, { d: ph.d, blob });
             }
             localStorage.setItem(ONBOARD_KEY, '1');
             location.reload();
@@ -2123,6 +2199,477 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     $('foodBtn').onclick = () => { closeSidebar(); openFood(); };
 
+    // --- TIMER A INTERVALLI (Tabata, HIIT, circuiti) ---
+    const INTERVAL_PRESETS = [
+        { id: 'tabata', label: 'Tabata', hint: '20" lavoro · 10" pausa · 8 giri', work: 20, rest: 10, rounds: 8 },
+        { id: 'hiit40', label: '40 / 20', hint: '40" lavoro · 20" pausa · 6 giri', work: 40, rest: 20, rounds: 6 },
+        { id: 'hiit30', label: '30 / 30', hint: '30" lavoro · 30" pausa · 10 giri', work: 30, rest: 30, rounds: 10 },
+        { id: 'emom', label: 'EMOM 10\'', hint: 'un giro ogni minuto · 10 minuti', work: 60, rest: 0, rounds: 10 }
+    ];
+    const INTERVAL_KEY = 'gym_interval_last';
+
+    function tone(freq, ms, vol = 0.22) {
+        try {
+            unlockAudio();
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+            osc.type = 'sine'; osc.frequency.value = freq;
+            const t = audioCtx.currentTime;
+            gain.gain.setValueAtTime(vol, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + ms / 1000);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(t); osc.stop(t + ms / 1000);
+        } catch (e) { /* audio non disponibile */ }
+    }
+
+    // Dagli esercizi a tempo ("4 serie · 30s · rec 30s") ricava un timer
+    function intervalFromExercise(ex) {
+        const reps = String(ex.reps || '');
+        if (/min/i.test(reps)) return null;
+        const m = reps.match(/(\d+)\s*(?:-\s*\d+\s*)?(?:s|sec|")\b/i);
+        if (!m) return null;
+        const work = parseInt(m[1], 10);
+        if (!(work >= 5 && work <= 600)) return null;
+        return { work, rest: parseRestToSeconds(ex.rest) || 0, rounds: Math.min(30, Math.max(1, parseInt(ex.sets, 10) || 3)), name: ex.name };
+    }
+
+    function openIntervalSetup(prefill) {
+        const last = loadJSON(INTERVAL_KEY, null) || {};
+        const v = Object.assign({ work: 30, rest: 30, rounds: 8, prep: 10 }, last, prefill || {});
+        const inputCls = 'w-full bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-center text-lg font-bold focus:border-gym-gold focus:outline-none';
+        const body = openSheet('Timer a intervalli', `
+            ${prefill && prefill.name ? `<p class="text-sm text-gym-goldLight mb-3"><i class="fas fa-dumbbell mr-1"></i>${escapeHtml(prefill.name)}</p>` : '<p class="text-sm text-gray-400 mb-3">Per circuiti, HIIT, Tabata e plank: scegli uno schema o impostalo tu.</p>'}
+            <div class="grid grid-cols-2 gap-2 mb-5">${INTERVAL_PRESETS.map(p => `<button type="button" data-preset="${p.id}" class="it-preset text-left px-3 py-3 rounded-xl border border-gray-700 hover:border-gym-gold bg-gym-dark"><span class="block text-sm font-bold text-white">${escapeHtml(p.label)}</span><span class="block text-[11px] text-gray-400">${escapeHtml(p.hint)}</span></button>`).join('')}</div>
+            <div class="grid grid-cols-2 gap-3 mb-3">
+                <label class="block"><span class="text-xs text-gray-400">Lavoro (secondi)</span><input type="text" inputmode="numeric" class="it-work ${inputCls} mt-1" value="${v.work}"></label>
+                <label class="block"><span class="text-xs text-gray-400">Pausa (secondi)</span><input type="text" inputmode="numeric" class="it-rest ${inputCls} mt-1" value="${v.rest}"></label>
+                <label class="block"><span class="text-xs text-gray-400">Giri</span><input type="text" inputmode="numeric" class="it-rounds ${inputCls} mt-1" value="${v.rounds}"></label>
+                <label class="block"><span class="text-xs text-gray-400">Preparazione (secondi)</span><input type="text" inputmode="numeric" class="it-prep ${inputCls} mt-1" value="${v.prep}"></label>
+            </div>
+            <p class="it-total text-xs text-gray-400 text-center mb-4"></p>
+            <p class="it-error text-sm text-red-400 mb-3 hidden"></p>
+            <button type="button" class="it-start w-full px-6 py-4 rounded-full bg-gym-gold text-black font-bold shadow-gold"><i class="fas fa-play mr-2"></i>Avvia</button>
+            <p class="text-[11px] text-gray-500 mt-3 text-center">Bip negli ultimi 3 secondi di ogni fase e vibrazione al cambio. Lo schermo resta acceso.</p>`);
+        const get = cls => parseInt(body.querySelector('.' + cls).value, 10);
+        const updateTotal = () => {
+            const w = get('it-work') || 0, r = get('it-rest') || 0, n = get('it-rounds') || 0, pr = get('it-prep') || 0;
+            const tot = pr + n * w + Math.max(0, n - 1) * r;
+            body.querySelector('.it-total').textContent = tot > 0 ? `Durata totale: ${formatTime(tot)}` : '';
+        };
+        body.querySelectorAll('input').forEach(i => i.addEventListener('input', updateTotal));
+        updateTotal();
+        body.querySelectorAll('.it-preset').forEach(b => {
+            b.onclick = () => {
+                const p = INTERVAL_PRESETS.find(x => x.id === b.dataset.preset);
+                body.querySelector('.it-work').value = p.work; body.querySelector('.it-rest').value = p.rest; body.querySelector('.it-rounds').value = p.rounds;
+                updateTotal();
+            };
+        });
+        body.querySelector('.it-start').onclick = () => {
+            const cfg = { work: get('it-work'), rest: get('it-rest') || 0, rounds: get('it-rounds'), prep: get('it-prep') || 0 };
+            const err = body.querySelector('.it-error');
+            if (!(cfg.work >= 5 && cfg.work <= 3600) || !(cfg.rounds >= 1 && cfg.rounds <= 100) || cfg.rest < 0 || cfg.rest > 3600 || cfg.prep < 0 || cfg.prep > 120) {
+                err.textContent = 'Controlla i valori: lavoro da 5 secondi in su, da 1 a 100 giri.'; err.classList.remove('hidden'); return;
+            }
+            saveJSON(INTERVAL_KEY, cfg);
+            closeSheet();
+            runInterval(cfg, prefill && prefill.name);
+        };
+    }
+
+    function runInterval(cfg, name) {
+        unlockAudio();
+        stopRestTimer();
+        const segments = [];
+        if (cfg.prep) segments.push({ phase: 'prep', dur: cfg.prep, round: 1 });
+        for (let r = 1; r <= cfg.rounds; r++) {
+            segments.push({ phase: 'work', dur: cfg.work, round: r });
+            if (cfg.rest && r < cfg.rounds) segments.push({ phase: 'rest', dur: cfg.rest, round: r });
+        }
+        const total = segments.reduce((s, x) => s + x.dur, 0);
+        const LABEL = { prep: 'Preparati', work: 'Lavoro', rest: 'Pausa' };
+        const COLOR = { prep: '#3b82f6', work: '#D4AF37', rest: '#374151' };
+        const ov = document.createElement('div');
+        ov.className = 'fixed inset-0 z-50 flex flex-col items-center justify-between text-center p-6 safe-top safe-pad-bottom transition-colors duration-500';
+        ov.setAttribute('role', 'timer');
+        ov.innerHTML = `
+            <div class="w-full flex justify-between items-center">
+                <p class="iv-name text-sm font-bold opacity-80 truncate"></p>
+                <button type="button" class="iv-stop w-11 h-11 rounded-full bg-black bg-opacity-30 text-xl" aria-label="Ferma il timer"><i class="fas fa-times"></i></button>
+            </div>
+            <div>
+                <p class="iv-phase text-3xl font-bold uppercase tracking-widest"></p>
+                <p class="iv-time font-bold leading-none my-4 tabular-nums" style="font-size:min(32vw,11rem)">00:00</p>
+                <p class="iv-round text-xl font-bold"></p>
+                <p class="iv-next text-sm opacity-80 mt-2"></p>
+            </div>
+            <div class="w-full max-w-sm">
+                <div class="h-2 rounded-full bg-black bg-opacity-30 overflow-hidden mb-2"><div class="iv-bar h-full bg-white bg-opacity-80 rounded-full" style="width:0%"></div></div>
+                <p class="iv-left text-xs opacity-80 mb-4"></p>
+                <button type="button" class="iv-pause w-full px-6 py-4 rounded-full bg-black bg-opacity-30 font-bold text-lg"><i class="fas fa-pause mr-2"></i>Pausa</button>
+            </div>`;
+        document.body.appendChild(ov);
+        ov.querySelector('.iv-name').textContent = name || 'Timer a intervalli';
+        const $q = c => ov.querySelector(c);
+        let startAt = Date.now(), pausedAt = 0, pausedTotal = 0, lastIdx = -1, lastSec = -1, timer = null, done = false;
+        requestWakeLock();
+        const elapsed = () => ((pausedAt || Date.now()) - startAt - pausedTotal) / 1000;
+        function finish() {
+            done = true;
+            clearInterval(timer);
+            tone(660, 180); setTimeout(() => tone(880, 180), 220); setTimeout(() => tone(1100, 400), 440);
+            if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 400]);
+            ov.style.background = '#14532d'; ov.style.color = '#fff';
+            $q('.iv-phase').textContent = 'Finito! 🎉';
+            $q('.iv-time').textContent = formatTime(total);
+            $q('.iv-round').textContent = `${cfg.rounds} giri completati`;
+            $q('.iv-next').textContent = '';
+            $q('.iv-left').textContent = '';
+            $q('.iv-bar').style.width = '100%';
+            $q('.iv-pause').innerHTML = '<i class="fas fa-check mr-2"></i>Chiudi';
+        }
+        function tick() {
+            const t = elapsed();
+            if (t >= total) { finish(); return; }
+            let acc = 0, idx = 0;
+            while (idx < segments.length && acc + segments[idx].dur <= t) { acc += segments[idx].dur; idx++; }
+            const seg = segments[idx];
+            const left = Math.ceil(seg.dur - (t - acc));
+            if (idx !== lastIdx) {
+                lastIdx = idx;
+                ov.style.background = COLOR[seg.phase];
+                ov.style.color = seg.phase === 'work' ? '#000' : '#fff';
+                $q('.iv-phase').textContent = LABEL[seg.phase];
+                $q('.iv-round').textContent = seg.phase === 'prep' ? `${cfg.rounds} giri` : `Giro ${seg.round} di ${cfg.rounds}`;
+                const next = segments[idx + 1];
+                $q('.iv-next').textContent = next ? `Poi: ${LABEL[next.phase].toLowerCase()} ${next.dur}"` : 'Ultimo sforzo!';
+                if (idx > 0) { tone(seg.phase === 'work' ? 1000 : 600, 450); if (navigator.vibrate) navigator.vibrate(seg.phase === 'work' ? [300] : [150, 80, 150]); }
+            }
+            if (left !== lastSec) {
+                lastSec = left;
+                $q('.iv-time').textContent = formatTime(left);
+                if (left <= 3 && left >= 1) tone(800, 120, 0.15);
+            }
+            $q('.iv-bar').style.width = `${Math.min(100, (t / total) * 100)}%`;
+            $q('.iv-left').textContent = `Tempo rimanente: ${formatTime(Math.ceil(total - t))}`;
+        }
+        function close() { clearInterval(timer); ov.remove(); }
+        $q('.iv-stop').onclick = close;
+        $q('.iv-pause').onclick = () => {
+            if (done) { close(); return; }
+            if (pausedAt) {
+                pausedTotal += Date.now() - pausedAt; pausedAt = 0;
+                $q('.iv-pause').innerHTML = '<i class="fas fa-pause mr-2"></i>Pausa';
+            } else {
+                pausedAt = Date.now();
+                $q('.iv-pause').innerHTML = '<i class="fas fa-play mr-2"></i>Riprendi';
+            }
+        };
+        timer = setInterval(tick, 200);
+        tick();
+    }
+
+    // --- CONDIVISIONE DELLA SCHEDA (file, link, QR) ---
+    // Si condivide solo la scheda: esercizi, serie, ripetizioni, recuperi e note.
+    // Mai pesi, storico, età, peso corporeo, allergie o altri dati personali.
+    const SHARE_MAX_LINK = 8000, SHARE_MAX_QR = 650, SHARE_MAX_JSON = 2 * 1024 * 1024;
+    const userError = msg => Object.assign(new Error(msg), { user: true }); // messaggi pensati per chi usa l'app
+    const b64url = bytes => { let s = ''; bytes.forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+    const unb64url = str => { const s = str.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(s + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0)); };
+
+    async function streamBytes(stream, limit) {
+        const reader = stream.getReader();
+        const chunks = []; let size = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.length;
+            if (size > limit) { reader.cancel(); throw userError('Scheda troppo grande.'); }
+            chunks.push(value);
+        }
+        const out = new Uint8Array(size); let o = 0;
+        chunks.forEach(c => { out.set(c, o); o += c.length; });
+        return out;
+    }
+    async function packScheda(obj) {
+        const bytes = new TextEncoder().encode(JSON.stringify(obj));
+        if ('CompressionStream' in window) {
+            const z = await streamBytes(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw')), SHARE_MAX_JSON);
+            return 'z' + b64url(z);
+        }
+        return 'u' + b64url(bytes);
+    }
+    async function unpackScheda(code) {
+        if (!code || code.length > 200000) throw userError('Link non valido.');
+        const kind = code[0], raw = unb64url(code.slice(1));
+        let bytes;
+        if (kind === 'z') {
+            if (!('DecompressionStream' in window)) throw userError('Questo browser è troppo vecchio per aprire il link: chiedi il file della scheda.');
+            bytes = await streamBytes(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')), SHARE_MAX_JSON);
+        } else if (kind === 'u') bytes = raw;
+        else throw userError('Link non valido.');
+        return JSON.parse(new TextDecoder().decode(bytes));
+    }
+
+    // Formato compatto per link e QR: [sezione, [[giorno, [[nome, serie, rip, recupero, note, video]]]]]
+    function compactPayload(p, withNotes) {
+        return { app: 'GymApp', kind: 'scheda', format: 2, title: p.title || '', t: p.sections.map(s => [s.sectionName, s.days.map(d => [d.name, d.exercises.map(e => {
+            const row = [e.name, e.sets, e.reps, e.rest];
+            if (withNotes && (e.notes || e.videoId)) row.push(e.notes || '', e.videoId || '');
+            return row;
+        })])]) };
+    }
+    function expandPayload(o) {
+        if (!o || !Array.isArray(o.t)) return o;
+        const str = v => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+        return { app: o.app, kind: o.kind, title: o.title, sections: o.t.filter(Array.isArray).map(s => ({ sectionName: str(s[0]), days: (Array.isArray(s[1]) ? s[1] : []).filter(Array.isArray).map(d => ({ name: str(d[0]), exercises: (Array.isArray(d[1]) ? d[1] : []).filter(Array.isArray).map(e => ({ name: str(e[0]), sets: str(e[1]), reps: str(e[2]), rest: str(e[3]), notes: str(e[4]), videoId: str(e[5]) })) })) })) };
+    }
+
+    function schedaPayload() {
+        const plan = loadJSON(PLAN_KEY, null);
+        return {
+            app: 'GymApp', kind: 'scheda', format: 1, version: APP_VERSION, sharedAt: new Date().toISOString(),
+            title: plan && plan.advice ? plan.advice.summary : '',
+            // solo struttura degli allenamenti: niente pesi né dati personali
+            sections: sectionsData.map(s => ({ sectionName: s.sectionName, days: s.days.map(d => ({ name: d.name, exercises: d.exercises.map(e => ({ name: e.name, sets: e.sets, reps: e.reps, rest: e.rest, notes: e.notes, videoId: e.videoId })) })) }))
+        };
+    }
+
+    async function openShare() {
+        if (!sectionsData.length) { showToast('Prima carica o crea una scheda'); return; }
+        const payload = schedaPayload();
+        const exCount = payload.sections.reduce((n, s) => n + s.days.reduce((m, d) => m + d.exercises.length, 0), 0);
+        const base = `${location.origin}${location.pathname}#scheda=`;
+        let link = '', qrLink = '';
+        try {
+            link = base + await packScheda(compactPayload(payload, true));
+            qrLink = base + await packScheda(compactPayload(payload, false)); // il QR porta solo gli esercizi, senza note
+        } catch (e) { link = ''; }
+        const linkOk = link && link.length <= SHARE_MAX_LINK;
+        const qrOk = linkOk && qrLink.length <= SHARE_MAX_QR && typeof qrcode === 'function';
+        const body = openSheet('Condividi la scheda', `
+            <p class="text-sm text-gray-300 mb-1">${payload.sections.length} ${payload.sections.length === 1 ? 'sezione' : 'sezioni'} · ${exCount} esercizi</p>
+            <p class="text-xs text-gray-500 mb-4"><i class="fas fa-lock text-gym-gold mr-1"></i>Condividi solo gli esercizi: pesi, storico, età, peso e allergie restano sul tuo telefono.</p>
+            <button type="button" class="sh-file w-full px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold mb-2"><i class="fas fa-file-export mr-1"></i> Invia come file (WhatsApp, email...)</button>
+            ${linkOk ? `<button type="button" class="sh-link w-full px-4 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold mb-2"><i class="fas fa-link mr-1"></i> Condividi il link</button>` : `<p class="text-xs text-gray-500 mb-2">La scheda è troppo lunga per un link: usa il file.</p>`}
+            ${qrOk ? `<div class="sh-qr bg-white rounded-xl p-2 mt-3 mx-auto qr-box" role="img" aria-label="Codice QR della scheda"></div><p class="text-xs text-gray-400 text-center mt-2">Fai inquadrare il codice con la fotocamera: si apre GymApp con la scheda (senza le note: per quelle usa il link o il file).</p>` : (linkOk ? '<p class="text-xs text-gray-500 mt-2"><i class="fas fa-qrcode mr-1"></i>Il codice QR c\'è solo per le schede brevi, perché quelle lunghe non si leggono bene con la fotocamera: usa il link o il file.</p>' : '')}
+            <p class="text-[11px] text-gray-500 mt-4">Chi riceve la scheda la apre con GymApp: dal link, dal QR o caricando il file dalla schermata iniziale.</p>`);
+        if (qrOk) {
+            try {
+                const qr = qrcode(0, 'L');
+                qr.addData(qrLink, 'Byte');
+                qr.make();
+                // SVG vettoriale: nitido a qualsiasi dimensione, quindi leggibile dalla fotocamera
+                body.querySelector('.sh-qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+                const svg = body.querySelector('.sh-qr svg');
+                if (svg) { svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.setAttribute('shape-rendering', 'crispEdges'); }
+            } catch (e) { const q = body.querySelector('.sh-qr'); if (q) q.remove(); }
+        }
+        body.querySelector('.sh-file').onclick = async () => {
+            const file = new File([JSON.stringify(payload)], `GymApp-scheda-${dayStr()}.json`, { type: 'application/json' });
+            try {
+                if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'La mia scheda GymApp' }); return; }
+            } catch (e) { if (e && e.name === 'AbortError') return; }
+            const url = URL.createObjectURL(file);
+            const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            showToast('File della scheda scaricato');
+        };
+        const lb = body.querySelector('.sh-link');
+        if (lb) lb.onclick = async () => {
+            try {
+                if (navigator.share) { await navigator.share({ title: 'La mia scheda GymApp', text: 'Ecco la mia scheda di allenamento: aprila con GymApp', url: link }); return; }
+                await navigator.clipboard.writeText(link);
+                showToast('Link copiato: incollalo dove vuoi');
+            } catch (e) { if (!(e && e.name === 'AbortError')) showToast('Non riesco a condividere il link'); }
+        };
+    }
+
+    // Importa una scheda ricevuta (da link, QR o file), dopo averla controllata
+    function importSharedScheda(obj) {
+        const clean = sanitizeData(expandPayload(obj));
+        if (!clean || clean.app !== 'GymApp' || clean.kind !== 'scheda') throw userError('Non è una scheda di GymApp.');
+        const sections = normalizeSections(clean.sections).slice(0, 24);
+        sections.forEach(s => { s.days = s.days.slice(0, 14); s.days.forEach(d => { d.exercises = d.exercises.slice(0, 40); }); });
+        if (!sections.length) throw userError('La scheda ricevuta è vuota.');
+        const exCount = sections.reduce((n, s) => n + s.days.reduce((m, d) => m + d.exercises.length, 0), 0);
+        const label = clean.title ? `"${clean.title}"` : 'ricevuta';
+        if (!confirm(`Vuoi aprire la scheda ${label}? (${sections.length} ${sections.length === 1 ? 'sezione' : 'sezioni'}, ${exCount} esercizi)\n\nSostituisce la scheda attuale; pesi, record e storico restano.`)) return false;
+        setsProgress = {};
+        saveProgress();
+        localStorage.removeItem(PLAN_KEY);
+        saveSectionsToStorage(sections);
+        loadSavedBtn.classList.remove('hidden');
+        closeSheet();
+        renderSections(sections, 0, 0);
+        showToast('Scheda aperta 💪');
+        return true;
+    }
+
+    async function checkSharedLink() {
+        const m = location.hash.match(/^#scheda=([A-Za-z0-9_-]+)$/);
+        if (!m) return;
+        history.replaceState(null, '', location.pathname + location.search); // il link non resta nella barra
+        try { importSharedScheda(await unpackScheda(m[1])); }
+        catch (e) { showToast(e && e.user ? e.message : 'Il link della scheda non è valido o è incompleto: chiedi di rimandarlo.'); }
+    }
+
+    // --- MISURE DEL CORPO E FOTO DEI PROGRESSI ---
+    const MEAS_KEY = 'gym_measures';
+    const MEASURES = [['vita', 'Vita'], ['fianchi', 'Fianchi'], ['petto', 'Petto'], ['braccio', 'Braccio'], ['coscia', 'Coscia']];
+    let measChart = 'vita';
+
+    function loadMeasures() {
+        const list = loadJSON(MEAS_KEY, []);
+        return (Array.isArray(list) ? list : []).filter(e => e && typeof e.d === 'string').sort((a, b) => (a.d < b.d ? -1 : 1));
+    }
+
+    function measuresCardHtml() {
+        const list = loadMeasures();
+        const first = list[0], last = list[list.length - 1];
+        const rows = last ? MEASURES.filter(([k]) => typeof last[k] === 'number').map(([k, label]) => {
+            const delta = first && typeof first[k] === 'number' && first !== last ? Math.round((last[k] - first[k]) * 10) / 10 : null;
+            const dtxt = delta === null || delta === 0 ? '' : `<span class="text-xs ${delta < 0 ? 'text-green-400' : 'text-gym-goldLight'}"> ${delta > 0 ? '+' : ''}${String(delta).replace('.', ',')}</span>`;
+            return `<div class="bg-gym-card rounded-lg px-2 py-2 text-center border border-gray-800"><p class="text-[11px] text-gray-500">${label}</p><p class="text-sm font-bold text-white">${String(last[k]).replace('.', ',')}<span class="text-xs text-gray-500"> cm</span>${dtxt}</p></div>`;
+        }).join('') : '';
+        return `
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
+                <div class="flex justify-between items-center mb-2">
+                    <p class="text-sm font-bold text-white"><i class="fas fa-ruler text-gym-gold mr-1"></i> Misure del corpo</p>
+                    <button type="button" class="ms-add px-3 py-1.5 rounded-lg bg-gym-gold text-black text-xs font-bold"><i class="fas fa-plus mr-1"></i>Misura</button>
+                </div>
+                ${last ? `<p class="text-[11px] text-gray-500 mb-2">Ultima misurazione: ${escapeHtml(fmtDay(last.d))}${first !== last ? ` · differenza dalla prima (${escapeHtml(fmtDay(first.d))})` : ''}</p>
+                <div class="grid grid-cols-3 gap-2 mb-3">${rows}</div>
+                <div class="flex flex-wrap gap-1 mb-2">${MEASURES.map(([k, label]) => `<button type="button" data-meas="${k}" class="ms-chip px-2 py-1 rounded-full text-[11px] font-bold border ${k === measChart ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-400'}">${label}</button>`).join('')}</div>
+                <div class="ms-chart"></div>` : '<p class="text-xs text-gray-500">Misura vita, fianchi, petto, braccio e coscia ogni 2-4 settimane, la mattina: spesso cambiano anche quando la bilancia è ferma.</p>'}
+            </div>`;
+    }
+
+    function wireMeasures(body) {
+        const add = body.querySelector('.ms-add');
+        if (add) add.onclick = openMeasureForm;
+        body.querySelectorAll('.ms-chip').forEach(b => { b.onclick = () => { measChart = b.dataset.meas; openProgress(); }; });
+        const slot = body.querySelector('.ms-chart');
+        if (slot) {
+            const pts = loadMeasures().filter(e => typeof e[measChart] === 'number').slice(-20).map(e => ({ label: fmtDay(e.d), y: e[measChart] }));
+            slot.appendChild(lineChart(pts, 'cm', 'Il grafico compare dalla seconda misurazione.'));
+        }
+    }
+
+    function openMeasureForm() {
+        const last = loadMeasures().slice(-1)[0] || {};
+        const inputCls = 'w-full bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-center font-bold focus:border-gym-gold focus:outline-none';
+        const body = openSheet('Nuove misure', `
+            <p class="text-xs text-gray-400 mb-4">In centimetri, con il metro da sarta appoggiato senza stringere. Lascia vuoto quello che non misuri.</p>
+            <div class="grid grid-cols-2 gap-3 mb-4">${MEASURES.map(([k, label]) => `<label class="block"><span class="text-xs text-gray-400">${label}</span><input type="text" inputmode="decimal" data-k="${k}" class="ms-in ${inputCls} mt-1" placeholder="${typeof last[k] === 'number' ? String(last[k]).replace('.', ',') : 'cm'}"></label>`).join('')}</div>
+            <ul class="text-[11px] text-gray-500 mb-4 space-y-0.5">
+                <li>• Vita: all'altezza dell'ombelico · Fianchi: nel punto più largo dei glutei</li>
+                <li>• Petto: all'altezza dei capezzoli · Braccio e coscia: nel punto più largo, sempre lo stesso lato</li>
+            </ul>
+            <p class="ms-error text-sm text-red-400 mb-3 hidden"></p>
+            <button type="button" class="ms-save w-full px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold">Salva</button>
+            <button type="button" class="ms-back w-full mt-2 px-4 py-3 rounded-xl border border-gray-700 text-gray-300 text-sm font-bold">Annulla</button>`);
+        body.querySelector('.ms-save').onclick = () => {
+            const rec = { d: dayStr() };
+            let any = false, bad = false;
+            body.querySelectorAll('.ms-in').forEach(i => {
+                if (!i.value.trim()) return;
+                const v = num(i.value);
+                if (!(v >= 10 && v <= 250)) bad = true; else { rec[i.dataset.k] = Math.round(v * 10) / 10; any = true; }
+            });
+            const err = body.querySelector('.ms-error');
+            if (bad) { err.textContent = 'Scrivi le misure in centimetri (tra 10 e 250).'; err.classList.remove('hidden'); return; }
+            if (!any) { err.textContent = 'Scrivi almeno una misura.'; err.classList.remove('hidden'); return; }
+            const list = loadMeasures().filter(e => e.d !== rec.d);
+            list.push(rec);
+            saveJSON(MEAS_KEY, list);
+            showToast('Misure salvate');
+            openProgress();
+        };
+        body.querySelector('.ms-back').onclick = openProgress;
+    }
+
+    // Foto: ridimensionate e salvate solo sul telefono (IndexedDB, archivio "photos")
+    async function compressPhoto(file) {
+        const url = URL.createObjectURL(file);
+        try {
+            const img = await new Promise((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = () => reject(new Error('Immagine non leggibile')); i.src = url; });
+            const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            return await new Promise(resolve => canvas.toBlob(b => resolve(b || file), 'image/jpeg', 0.82));
+        } finally { URL.revokeObjectURL(url); }
+    }
+
+    const photoUrls = new Map();
+    const photoUrl = (key, blob) => { if (!photoUrls.has(key)) photoUrls.set(key, URL.createObjectURL(blob)); return photoUrls.get(key); };
+
+    async function photosCardHtml() {
+        let photos = [];
+        try { photos = await MediaStore.photos(); } catch (e) { /* archivio non disponibile */ }
+        photos.sort((a, b) => (a.value.d < b.value.d ? -1 : a.value.d > b.value.d ? 1 : a.key < b.key ? -1 : 1));
+        return `
+            <div class="bg-gym-dark rounded-xl p-4 border border-gray-800 mb-4">
+                <div class="flex justify-between items-center mb-2">
+                    <p class="text-sm font-bold text-white"><i class="fas fa-camera text-gym-gold mr-1"></i> Foto dei progressi</p>
+                    <label class="px-3 py-1.5 rounded-lg bg-gym-gold text-black text-xs font-bold cursor-pointer"><i class="fas fa-plus mr-1"></i>Foto<input type="file" accept="image/*" class="ph-input hidden"></label>
+                </div>
+                <p class="text-[11px] text-gray-500 mb-3"><i class="fas fa-lock mr-1"></i>Restano solo su questo telefono. Consiglio: stessa luce, stessa posa, ogni 2-4 settimane.</p>
+                ${photos.length ? `<div class="grid grid-cols-3 gap-2">${photos.map(p => `<button type="button" data-photo="${escapeHtml(p.key)}" class="ph-open relative aspect-square rounded-lg overflow-hidden bg-gray-900"><img src="${escapeHtml(photoUrl(p.key, p.value.blob))}" alt="Foto del ${escapeHtml(fmtDay(p.value.d))}" class="w-full h-full object-cover"><span class="absolute bottom-0 inset-x-0 text-[10px] bg-black bg-opacity-60 text-white py-0.5">${escapeHtml(fmtDay(p.value.d))}</span></button>`).join('')}</div>
+                ${photos.length >= 2 ? '<button type="button" class="ph-compare mt-3 w-full px-3 py-2 rounded-lg border border-gym-gold text-gym-gold text-xs font-bold"><i class="fas fa-table-columns mr-1"></i> Confronta la prima e l\'ultima</button>' : ''}` : ''}
+            </div>`;
+    }
+
+    function wirePhotos(body) {
+        const input = body.querySelector('.ph-input');
+        if (input) input.addEventListener('change', async () => {
+            const file = input.files[0]; input.value = '';
+            if (!file || !/^image\//.test(file.type)) return;
+            try {
+                const blob = await compressPhoto(file);
+                await MediaStore.putPhoto(`p${Date.now()}`, { d: dayStr(), blob });
+                showToast('Foto salvata sul telefono');
+                openProgress();
+            } catch (e) { showToast('Non riesco a salvare la foto'); }
+        });
+        body.querySelectorAll('.ph-open').forEach(b => { b.onclick = () => openPhoto(b.dataset.photo); });
+        const cmp = body.querySelector('.ph-compare');
+        if (cmp) cmp.onclick = () => openPhotoCompare();
+    }
+
+    async function openPhoto(key) {
+        const photos = await MediaStore.photos();
+        const p = photos.find(x => x.key === key);
+        if (!p) return;
+        const body = openSheet(`Foto del ${fmtDay(p.value.d)}`, `
+            <img src="${escapeHtml(photoUrl(p.key, p.value.blob))}" alt="" class="w-full rounded-xl mb-4">
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" class="pv-back px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold">Indietro</button>
+                <button type="button" class="pv-del px-3 py-3 rounded-xl border border-red-500 text-red-300 text-sm font-bold"><i class="fas fa-trash mr-1"></i> Elimina</button>
+            </div>`);
+        body.querySelector('.pv-back').onclick = openProgress;
+        body.querySelector('.pv-del').onclick = async () => {
+            if (!confirm('Elimino questa foto?')) return;
+            await MediaStore.delPhoto(key);
+            if (photoUrls.has(key)) { URL.revokeObjectURL(photoUrls.get(key)); photoUrls.delete(key); }
+            openProgress();
+        };
+    }
+
+    async function openPhotoCompare() {
+        const photos = (await MediaStore.photos()).sort((a, b) => (a.value.d < b.value.d ? -1 : a.value.d > b.value.d ? 1 : a.key < b.key ? -1 : 1));
+        const a = photos[0], b = photos[photos.length - 1];
+        const days = Math.round((new Date(b.value.d) - new Date(a.value.d)) / 86400000);
+        const body = openSheet('Prima e dopo', `
+            <div class="grid grid-cols-2 gap-2">
+                ${[a, b].map(p => `<figure><img src="${escapeHtml(photoUrl(p.key, p.value.blob))}" alt="" class="w-full rounded-xl aspect-[3/4] object-cover"><figcaption class="text-xs text-gray-400 text-center mt-1">${escapeHtml(fmtDay(p.value.d))}</figcaption></figure>`).join('')}
+            </div>
+            <p class="text-sm text-gray-300 text-center mt-3">${days > 0 ? `${days} giorni di lavoro 💪` : 'Stesso giorno'}</p>
+            <button type="button" class="pc-back mt-4 w-full px-4 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold">Indietro</button>`);
+        body.querySelector('.pc-back').onclick = openProgress;
+    }
+
     // --- NOVITÀ DELLE VERSIONI ---
     function compareVersions(a, b) {
         const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -2149,13 +2696,15 @@ Stacchi 5x3 rec 3 min (usa cintura)
         const body = openSheet('Privacy e dati', `
             <div class="space-y-4 text-sm text-gray-300 leading-relaxed">
                 <div><p class="font-bold text-white mb-1"><i class="fas fa-mobile-screen text-gym-gold mr-1"></i> I tuoi dati restano sul tuo telefono</p>
-                <p>Schede, pesi, allenamenti, peso corporeo, età, allergie, menù, integratori, foto e video sono salvati solo nella memoria di questo browser. GymApp non ha account, server o database: nessuno (nemmeno chi ha creato l'app) può vederli.</p></div>
+                <p>Schede, pesi, allenamenti, peso corporeo, misure, età, allergie, menù, integratori, foto dei progressi e video sono salvati solo nella memoria di questo browser. GymApp non ha account, server o database: nessuno (nemmeno chi ha creato l'app) può vederli.</p></div>
                 <div><p class="font-bold text-white mb-1"><i class="fas fa-eye-slash text-gym-gold mr-1"></i> Niente pubblicità né tracciamento</p>
                 <p>Nessun cookie di profilazione, nessuna statistica, nessun servizio di terze parti caricato in automatico. Caratteri, icone e librerie sono dentro l'app.</p></div>
                 <div><p class="font-bold text-white mb-1"><i class="fas fa-arrow-up-right-from-square text-gym-gold mr-1"></i> Quando esci dall'app</p>
                 <p>Solo se lo tocchi tu: i video e la ricerca su <b>YouTube</b> e i pulsanti <b>PayPal</b> e <b>Revolut</b> aprono quei servizi, che hanno le loro regole sulla privacy. L'app non invia loro i tuoi dati.</p></div>
                 <div><p class="font-bold text-white mb-1"><i class="fas fa-server text-gym-gold mr-1"></i> Dove è pubblicata</p>
                 <p>L'app è ospitata su GitHub Pages: come ogni sito, GitHub registra dati tecnici delle visite (ad esempio l'indirizzo IP) per sicurezza e funzionamento. I dati che inserisci nell'app non passano da lì.</p></div>
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-share-nodes text-gym-gold mr-1"></i> Condivisione della scheda</p>
+                <p>Quando condividi la scheda invii solo gli esercizi (serie, ripetizioni, recuperi, note). Nel link la scheda viaggia nella parte dopo il simbolo #, che i browser non inviano al sito.</p></div>
                 <div><p class="font-bold text-white mb-1"><i class="fas fa-shield-halved text-gym-gold mr-1"></i> Backup</p>
                 <p>Il file di backup contiene i tuoi dati: proteggilo con una password e non condividerlo con sconosciuti. Ripristina solo backup fatti da te.</p></div>
                 <div><p class="font-bold text-white mb-1"><i class="fas fa-user-doctor text-gym-gold mr-1"></i> Salute</p>
@@ -2190,10 +2739,10 @@ Stacchi 5x3 rec 3 min (usa cintura)
     // --- GUIDA INIZIALE ---
     const GUIDE = [
         ['🏋️', 'Benvenuto in GymApp', 'Carica la scheda della tua palestra (PDF o testo) oppure tocca <b>Crea la mia scheda</b>: rispondi a poche domande e la preparo io per 4 settimane.'],
-        ['✅', 'Durante l\'allenamento', 'Tocca i <b>cerchietti</b> quando finisci una serie: parte il timer di recupero. Scrivi il <b>peso</b> usato: l\'app ricorda l\'ultima volta e i tuoi record 🏆.'],
+        ['✅', 'Durante l\'allenamento', 'Tocca i <b>cerchietti</b> quando finisci una serie: parte il timer di recupero. Scrivi il <b>peso</b> usato: l\'app ricorda l\'ultima volta e i tuoi record 🏆. Per circuiti e plank c\'è il <b>timer a intervalli</b> <i class="fas fa-stopwatch text-gym-gold"></i>.'],
         ['🎞️', 'Come si fa l\'esercizio', 'Tocca la <b>foto</b> dell\'esercizio per vedere l\'esecuzione, cercarlo su YouTube o aggiungere il <b>tuo video</b>.'],
         ['🥗', 'Alimentazione', 'Con <i class="fas fa-utensils text-gym-gold"></i> in alto crei il <b>menù della settimana</b>: in automatico o con quello che hai in frigo e in dispensa, rispettando dieta e allergie, con la <b>lista della spesa</b>. Se usi <b>integratori</b> (proteine, creatina, vitamine...) aggiungili: il menù ricalcola le porzioni.'],
-        ['📈', 'Progressi e backup', 'A fine seduta tocca <b>Termina allenamento</b>. Con <i class="fas fa-chart-simple text-gym-gold"></i> in alto trovi calendario, record, peso corporeo e il <b>backup</b> dei dati.']
+        ['📈', 'Progressi e backup', 'A fine seduta tocca <b>Termina allenamento</b>. Con <i class="fas fa-chart-simple text-gym-gold"></i> in alto trovi calendario, record, peso, <b>misure e foto</b> e il <b>backup</b>. Con <i class="fas fa-share-nodes text-gym-gold"></i> condividi la scheda con un amico.']
     ];
     function openGuide(i) {
         const [icon, title, text] = GUIDE[i];
@@ -2214,6 +2763,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
     }
 
     $('progressBtn').onclick = () => { closeSidebar(); openProgress(); };
+    $('shareBtn').onclick = () => { closeSidebar(); openShare(); };
+    $('intervalBtn').onclick = () => openIntervalSetup();
     $('generateBtn').onclick = () => openGenerator();
 
     // --- INSTALLAZIONE PWA ---
@@ -2384,7 +2935,9 @@ Stacchi 5x3 rec 3 min (usa cintura)
             }
             renderSections(saved, pos.s, pos.d);
         }
-        if (!localStorage.getItem(ONBOARD_KEY)) setTimeout(() => openGuide(0), 500);
+        window.addEventListener('hashchange', () => { if (location.hash.startsWith('#scheda=')) checkSharedLink(); });
+        if (location.hash.startsWith('#scheda=')) { localStorage.setItem(ONBOARD_KEY, '1'); setTimeout(checkSharedLink, 400); }
+        else if (!localStorage.getItem(ONBOARD_KEY)) setTimeout(() => openGuide(0), 500);
     })();
 
     // Avvio completato: il "paracadute" in index.html non serve

@@ -29,6 +29,7 @@ const APP_SHELL = [
     'vendor/fontawesome/css/solid.min.css',
     'vendor/fontawesome/webfonts/fa-solid-900.woff2',
     'vendor/pdfjs/pdf.min.js',
+    'vendor/qrcode/qrcode.js',
     'vendor/pdfjs/pdf.worker.min.js',
 ];
 
