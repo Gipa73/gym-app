@@ -173,15 +173,26 @@
         }).filter(Boolean);
     }
 
-    function generateMenu(prefs, profile, seed) {
+    // Integratori: calorie e proteine già coperte, tolte dagli obiettivi del cibo
+    function applySupplements(menu, supplements, profile) {
+        const S = self.GymSupplements;
+        if (!S) return menu;
+        menu.supp = S.dailyTotals(supplements || [], (profile || {}).days);
+        menu.foodTargets = S.foodTargets(menu.targets, menu.supp);
+        return menu;
+    }
+
+    function generateMenu(prefs, profile, seed, supplements) {
         const targets = computeTargets(profile);
+        const tmp = applySupplements({ targets }, supplements, profile);
+        const ft = tmp.foodTargets || targets;
         const slots = SLOTS[prefs.meals] || SLOTS[4];
         const random = rng(seed || Date.now());
         const pools = { c: candidatesFor('c', prefs), s: candidatesFor('s', prefs), p: candidatesFor('p', prefs) };
         const uses = {};
         const catCount = {};
         const days = DAYS.map(() => ({ meals: [] }));
-        const needDensity = targets.protein && targets.kcal ? (targets.protein / targets.kcal) * 100 : (targets.protein ? 5 : 0);
+        const needDensity = ft.protein && ft.kcal ? (ft.protein / ft.kcal) * 100 : (ft.protein ? 5 : 0);
         const problems = [];
 
         days.forEach((day, d) => {
@@ -193,9 +204,9 @@
                 const prevDay = d > 0 ? days[d - 1].meals.map(m => m.rid) : [];
                 const scored = pool.map(c => {
                     let score = random() * 0.6;
-                    if (needDensity) {                                    // preferisci i piatti ricchi di proteine se servono
+                    if (needDensity) {                                    // avvicinati alle proteine che servono, senza esagerare
                         const m = macros(c.ing);
-                        score += Math.max(-1, Math.min(1.5, ((m.p / (m.kcal || 1)) * 100 - needDensity) * 0.3));
+                        score -= Math.min(2, Math.abs((m.p / (m.kcal || 1)) * 100 - needDensity) * 0.35);
                     }
                     score += c.coverage * 3;                              // frigo: usa quello che hai
                     score -= (uses[c.id] || 0) * 1.2;                     // varietà
@@ -217,7 +228,8 @@
                 day.meals.push({ slot, label, type, rid: choice.id, cat: choice.cat, share });
             });
         });
-        return { createdAt: Date.now(), seed, prefs, targets, days, problems: [...new Set(problems)] };
+        const genSupp = tmp.supp ? { kcal: tmp.supp.kcal, p: tmp.supp.p } : { kcal: 0, p: 0 };
+        return { createdAt: Date.now(), seed, prefs, targets, supp: tmp.supp, foodTargets: tmp.foodTargets, genSupp, days, problems: [...new Set(problems)] };
     }
 
     // Dettaglio di un pasto (porzioni ricalcolate ogni volta: così cambiando preferenze resta coerente)
@@ -225,7 +237,8 @@
         const pool = candidatesFor(meal.type, menu.prefs);
         const c = pool.find(x => x.id === meal.rid);
         if (!c) return null;
-        const target = menu.targets.kcal ? menu.targets.kcal * meal.share : null;
+        const ft = menu.foodTargets || menu.targets;
+        const target = ft.kcal ? ft.kcal * meal.share : null;
         const por = portion(c, target);
         return Object.assign({}, c, por);
     }
@@ -282,7 +295,7 @@
     }
 
     self.GymMenu = {
-        generateMenu, mealDetail, swapMeal, shoppingList, computeTargets, ingredientLine, formatQty,
+        generateMenu, applySupplements, mealDetail, swapMeal, shoppingList, computeTargets, ingredientLine, formatQty,
         DIETS, ALLERGENS, SLOTS, DAYS, CATEGORIES, INGREDIENTS: I, isStaple
     };
 })();

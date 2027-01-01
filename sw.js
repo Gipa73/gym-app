@@ -20,6 +20,7 @@ const APP_SHELL = [
     'js/exercise-library.js',
     'js/generator.js',
     'js/food-data.js',
+    'js/supplements.js',
     'js/menu.js',
     'js/version.js',
     'manifest.webmanifest',

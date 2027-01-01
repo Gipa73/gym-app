@@ -43,6 +43,21 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
 
+## Novità 1.8.0: integratori
+- Nella pagina **Alimentazione** c'è il pulsante **Integratori**: proteine del siero (whey), caseina, proteine
+  vegetali, gainer, barrette, aminoacidi, creatina, pre-workout, caffeina, multivitaminico, vitamina D,
+  omega-3, magnesio, sali minerali e "altro". Per ognuno: porzione, porzioni al giorno, se ogni giorno o solo nei
+  giorni di allenamento, e i valori dell'etichetta (calorie, proteine, caffeina, vitamina D, magnesio).
+- Calorie e proteine degli integratori vengono **tolte dagli obiettivi del cibo**: il menù ricalcola le porzioni
+  (il cibo resta almeno il 70% delle calorie). Se cambi gli integratori dopo aver creato il menù, l'app propone
+  di rifarlo per scegliere piatti adatti.
+- **Cosa ridurre**: se con gli integratori si supera di molto l'obiettivo, l'app dice quante porzioni togliere.
+- **Controlli di sicurezza** (limiti EFSA): caffeina oltre 400 mg al giorno o 200 mg a dose negli adulti
+  (3 mg per kg sotto i 18 anni), vitamina D oltre 100 µg (4000 UI) al giorno, magnesio da integratori oltre
+  250 mg, multivitaminici doppi, integratori con allergeni che hai indicato di evitare (es. whey e latte),
+  integratori sconsigliati sotto i 18 anni. L'app non suggerisce dosi.
+- Logica: `js/supplements.js`.
+
 ## Novità 1.7.0
 - **Dove ti alleni**: nella creazione della scheda scegli *In palestra*, *Corpo libero* (a casa o al parco,
   senza attrezzi) o *A casa con manubri*. A corpo libero si progredisce con ripetizioni, lentezza e varianti

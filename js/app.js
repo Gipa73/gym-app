@@ -1769,7 +1769,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
             }
             const newPrefs = { diet: state.diet, allergies: [...state.allergies], avoid: body.querySelector('.f-avoid').value.trim(), meals: parseInt(state.meals, 10), mode: state.mode, pantry: [...state.pantry] };
             saveJSON(FOOD_PREFS_KEY, newPrefs);
-            const menu = Menu.generateMenu(newPrefs, profile, Date.now() % 2147483647);
+            const menu = Menu.generateMenu(newPrefs, profile, Date.now() % 2147483647, loadSupps());
             if (menu.problems.length) return fail('Con queste restrizioni non trovo abbastanza piatti adatti. Prova a togliere qualche alimento da evitare.');
             saveJSON(MENU_KEY, menu);
             localStorage.removeItem(SHOP_KEY);
@@ -1781,6 +1781,9 @@ Stacchi 5x3 rec 3 min (usa cintura)
     function openFood(day) {
         const menu = loadJSON(MENU_KEY, null);
         if (!menu) { openFoodSetup(); return; }
+        if (!menu.foodTargets) { Menu.applySupplements(menu, loadSupps(), foodProfile() || {}); saveJSON(MENU_KEY, menu); }
+        const supp = menu.supp || { kcal: 0, p: 0 };
+        const supps = loadSupps();
         const todayIdx = (new Date().getDay() + 6) % 7;
         foodDay = day !== undefined ? day : (foodDay !== null ? foodDay : todayIdx);
         const t = menu.targets;
@@ -1791,10 +1794,24 @@ Stacchi 5x3 rec 3 min (usa cintura)
         const dayK = details.reduce((s, x) => s + (x.d ? x.d.kcal : 0), 0);
         const dayP = details.reduce((s, x) => s + (x.d ? x.d.p : 0), 0);
         // media settimanale delle proteine, per il consiglio
-        let weekP = 0;
-        menu.days.forEach(d => d.meals.forEach(m => { const x = Menu.mealDetail(menu, m); if (x) weekP += x.p; }));
-        weekP = Math.round(weekP / 7);
+        let weekP = 0, weekK = 0;
+        menu.days.forEach(d => d.meals.forEach(m => { const x = Menu.mealDetail(menu, m); if (x) { weekP += x.p; weekK += x.kcal; } }));
+        weekP = Math.round(weekP / 7 + supp.p);  // cibo + integratori
+        weekK = Math.round(weekK / 7 + supp.kcal);
         const lowProtein = t.protein && weekP < t.protein * 0.85;
+        // Cosa ridurre: se con gli integratori si supera di molto l'obiettivo
+        const reduce = [];
+        if (t.protein && supp.p > 0 && weekP > t.protein * 1.15) {
+            const main = supps.filter(x => x.p > 0).sort((a, b) => b.p * b.servings - a.p * a.servings)[0];
+            if (main) {
+                const cut = Math.min(main.servings, Math.max(0.5, Math.round(((weekP - t.protein) / main.p) * 2) / 2));
+                reduce.push(`Con menù e integratori arrivi a circa ${weekP} g di proteine al giorno, oltre l'obiettivo di ${t.protein} g: puoi togliere ${String(cut).replace('.', ',')} ${cut === 1 ? 'porzione' : 'porzioni'} di ${main.name}.`);
+            }
+        }
+        // Integratori cambiati dopo aver creato il menù: i piatti vanno riscelti
+        const gen = menu.genSupp || { kcal: 0, p: 0 };
+        const stale = Math.abs(gen.p - supp.p) >= 15 || Math.abs(gen.kcal - supp.kcal) >= 150;
+        if (t.kcal && supp.kcal > 0 && weekK > t.kcal * 1.1) reduce.push(`Le calorie totali (circa ${weekK.toLocaleString('it-IT')} al giorno) superano l'obiettivo: riduci gainer, barrette o frullati prima del cibo.`);
         const ageDays = Math.floor((Date.now() - menu.createdAt) / 86400000);
 
         const body = openSheet('Alimentazione', `
@@ -1802,7 +1819,10 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 <p class="text-sm text-white font-bold">${t.kcal ? `Circa ${t.kcal.toLocaleString('it-IT')} kcal` : 'Porzioni standard'}${t.protein ? ` · ${t.protein} g di proteine` : ''} <span class="text-gray-500 font-normal">al giorno</span></p>
                 <p class="text-xs text-gray-500 mt-1">${escapeHtml(summary)}</p>
                 ${t.note ? `<p class="text-xs text-gym-goldLight mt-1">${escapeHtml(t.note)}</p>` : ''}
+                ${supp.kcal || supp.p ? `<p class="text-xs text-gray-300 mt-2 pt-2 border-t border-gray-800"><i class="fas fa-capsules text-gym-gold mr-1"></i>Integratori: ${supp.kcal} kcal · ${supp.p} g → dal cibo ${menu.foodTargets && menu.foodTargets.kcal ? `circa ${menu.foodTargets.kcal.toLocaleString('it-IT')} kcal · ` : ''}${menu.foodTargets && menu.foodTargets.protein ? `${menu.foodTargets.protein} g` : ''}</p>` : ''}
             </div>
+            ${stale ? `<div class="rounded-xl p-3 mb-3 border border-gym-gold bg-gym-gold bg-opacity-10"><p class="text-xs text-gym-goldLight mb-2"><i class="fas fa-capsules mr-1"></i>Hai cambiato gli integratori dopo aver creato il menù: ho già ridotto le porzioni, ma rifacendolo scelgo anche piatti adatti.</p><button type="button" class="f-restale w-full px-3 py-2 rounded-lg bg-gym-gold text-black text-xs font-bold"><i class="fas fa-shuffle mr-1"></i> Rifai il menù</button></div>` : ''}
+            ${(stale ? [] : reduce).map(r => `<p class="text-xs rounded-xl p-3 mb-3 border border-amber-500 text-amber-300 bg-amber-500 bg-opacity-10"><i class="fas fa-scale-balanced mr-1"></i>${escapeHtml(r)}</p>`).join('')}
             ${ageDays >= 7 ? `<button type="button" class="f-new w-full mb-3 px-4 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold"><i class="fas fa-calendar-plus mr-1"></i> È passata una settimana: crea il menù nuovo</button>` : ''}
             <div class="flex gap-2 overflow-x-auto hide-scrollbar pb-2 mb-3">${Menu.DAYS.map((d, i) =>
                 `<button type="button" data-day="${i}" class="f-day whitespace-nowrap px-3 py-2 rounded-full text-xs font-bold border ${i === foodDay ? 'bg-gym-gold text-black border-gym-gold' : 'border-gray-700 text-gray-300'}">${d.slice(0, 3)}${i === todayIdx ? ' · oggi' : ''}</button>`).join('')}</div>
@@ -1820,14 +1840,15 @@ Stacchi 5x3 rec 3 min (usa cintura)
                     ${d.changes.length ? `<p class="text-[11px] text-gym-goldLight mt-2"><i class="fas fa-shield-halved mr-1"></i>${escapeHtml(d.changes.join(' · '))}</p>` : ''}
                     ${d.missing.length ? `<p class="text-[11px] text-amber-400 mt-1"><i class="fas fa-cart-shopping mr-1"></i>Da comprare: ${escapeHtml(d.missing.map(id => Menu.INGREDIENTS[id][0].toLowerCase()).join(', '))}</p>` : (p.mode === 'frigo' ? '<p class="text-[11px] text-green-400 mt-1"><i class="fas fa-check mr-1"></i>Hai già tutto</p>' : '')}
                 </div>`).join('')}</div>
-            <p class="text-xs text-gray-400 mt-3 text-right">Totale ${Menu.DAYS[foodDay].toLowerCase()}: <b class="text-white">${dayK.toLocaleString('it-IT')} kcal</b> · <b class="text-white">${dayP} g</b> proteine</p>
+            <p class="text-xs text-gray-400 mt-3 text-right">Totale ${Menu.DAYS[foodDay].toLowerCase()}: <b class="text-white">${dayK.toLocaleString('it-IT')} kcal</b> · <b class="text-white">${dayP} g</b> proteine${supp.kcal || supp.p ? `<br><span class="text-gray-500">+ integratori ${supp.kcal} kcal · ${supp.p} g = ${(dayK + supp.kcal).toLocaleString('it-IT')} kcal · ${dayP + supp.p} g</span>` : ''}</p>
             ${lowProtein ? `<p class="text-xs text-gym-goldLight bg-gym-dark border border-gray-800 rounded-xl p-3 mt-3"><i class="fas fa-lightbulb text-gym-gold mr-1"></i>Con queste scelte le proteine sono in media ${weekP} g al giorno, un po' sotto l'obiettivo. ${p.diet === 'vegano' ? 'Aggiungi tofu, tempeh, edamame o un legume in più, oppure una bevanda di soia.' : 'Aggiungi uno yogurt greco, dei fiocchi di latte, un uovo o una porzione di legumi in più.'}</p>` : ''}
             <ul class="text-[11px] text-gray-500 mt-3 space-y-1">
                 <li>• Pasta, riso e cereali sono a peso crudo; i legumi sono già cotti.</li>
                 <li>• Nei giorni di allenamento fai un pasto o uno spuntino 1-2 ore prima e bevi durante la seduta.</li>
             </ul>
             <div class="grid grid-cols-2 gap-2 mt-4">
-                <button type="button" class="f-shop col-span-2 px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-cart-shopping mr-1"></i> Lista della spesa</button>
+                <button type="button" class="f-shop px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-cart-shopping mr-1"></i> Spesa</button>
+                <button type="button" class="f-supp px-4 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold"><i class="fas fa-capsules mr-1"></i> Integratori${supps.length ? ` (${supps.length})` : ''}</button>
                 <button type="button" class="f-regen px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold hover:border-gym-gold"><i class="fas fa-shuffle mr-1"></i> Nuovo menù</button>
                 <button type="button" class="f-edit px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold hover:border-gym-gold"><i class="fas fa-sliders mr-1"></i> Preferenze</button>
             </div>`);
@@ -1840,13 +1861,15 @@ Stacchi 5x3 rec 3 min (usa cintura)
             };
         });
         const regen = () => {
-            const m = Menu.generateMenu(menu.prefs, foodProfile() || {}, Date.now() % 2147483647);
+            const m = Menu.generateMenu(menu.prefs, foodProfile() || {}, Date.now() % 2147483647, loadSupps());
             saveJSON(MENU_KEY, m); localStorage.removeItem(SHOP_KEY); foodDay = null; openFood(); showToast('Menù nuovo pronto');
         };
         body.querySelector('.f-regen').onclick = regen;
         const nw = body.querySelector('.f-new'); if (nw) nw.onclick = regen;
+        const rs = body.querySelector('.f-restale'); if (rs) rs.onclick = regen;
         body.querySelector('.f-edit').onclick = () => openFoodSetup();
         body.querySelector('.f-shop').onclick = openShopping;
+        body.querySelector('.f-supp').onclick = openSupplements;
     }
 
     function openShopping() {
@@ -1890,6 +1913,127 @@ Stacchi 5x3 rec 3 min (usa cintura)
         };
     }
 
+    // --- INTEGRATORI ---
+    const SUPP_KEY = 'gym_supplements';
+    const Supp = self.GymSupplements;
+    const loadSupps = () => loadJSON(SUPP_KEY, []) || [];
+
+    // Dopo ogni modifica agli integratori il menù ricalcola le porzioni (stessi piatti)
+    function refreshMenuWithSupps() {
+        const menu = loadJSON(MENU_KEY, null);
+        if (!menu) return;
+        Menu.applySupplements(menu, loadSupps(), foodProfile() || {});
+        saveJSON(MENU_KEY, menu);
+    }
+
+    function suppContext() {
+        const prof = foodProfile() || {};
+        const t = Menu.computeTargets(prof);
+        return { age: prof.age, weight: prof.weight, proteinTarget: t.protein, kcalTarget: t.kcal, foodPrefs: loadJSON(FOOD_PREFS_KEY, null) || {}, days: prof.days };
+    }
+
+    function openSupplements() {
+        const list = loadSupps();
+        const ctx = suppContext();
+        const totals = Supp.dailyTotals(list, ctx.days);
+        const warnings = Supp.checks(list, totals, ctx);
+        const menu = loadJSON(MENU_KEY, null);
+        const whenLabel = s => (s.when === 'allenamento' ? 'nei giorni di allenamento' : 'ogni giorno');
+        const qtyLabel = s => `${String(s.servings).replace('.', ',')} × ${String(s.qty).replace('.', ',')} ${s.unit === 'pz' ? (s.qty == 1 ? 'pezzo' : 'pezzi') : 'g'}`;
+        const body = openSheet('Integratori', `
+            <p class="text-sm text-gray-400 mb-4">Aggiungi quello che usi: calorie e proteine vengono tolte dal menù, che ricalcola le porzioni del cibo. Controllo anche caffeina, vitamina D, magnesio e allergie.</p>
+            ${list.length ? `<div class="grid grid-cols-2 gap-2 mb-4">
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-xl font-bold text-white">${totals.kcal}</p><p class="text-xs text-gray-500">kcal al giorno (media)</p></div>
+                <div class="bg-gym-dark rounded-xl p-3 border border-gray-800 text-center"><p class="text-xl font-bold text-white">${totals.p} g</p><p class="text-xs text-gray-500">proteine al giorno (media)</p></div>
+            </div>` : ''}
+            <div class="space-y-2 mb-4">${list.length ? list.map((s, i) => {
+                const base = Supp.CATALOG[s.type] || Supp.CATALOG.altro;
+                const extra = [s.kcal ? `${Math.round(s.kcal * s.servings)} kcal` : '', s.p ? `${Math.round(s.p * s.servings)} g prot.` : '', s.caffeine ? `${Math.round(s.caffeine * s.servings)} mg caffeina` : '', s.vitd ? `${Math.round(s.vitd * s.servings)} µg vit. D` : '', s.mg ? `${Math.round(s.mg * s.servings)} mg magnesio` : ''].filter(Boolean).join(' · ');
+                return `<div class="bg-gym-dark border border-gray-800 rounded-xl p-3 flex items-start gap-3">
+                    <span class="text-2xl" aria-hidden="true">${base.icon}</span>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-bold text-white">${escapeHtml(s.name || base.n)}</p>
+                        <p class="text-xs text-gray-400">${escapeHtml(qtyLabel(s))} · ${escapeHtml(whenLabel(s))}</p>
+                        ${extra ? `<p class="text-xs text-gray-500 mt-0.5">${escapeHtml(extra)} al giorno</p>` : '<p class="text-xs text-gray-500 mt-0.5">nessuna caloria</p>'}
+                    </div>
+                    <button type="button" data-edit="${i}" class="sp-edit text-gray-400 hover:text-gym-gold p-2" aria-label="Modifica ${escapeHtml(s.name || base.n)}"><i class="fas fa-pen"></i></button>
+                </div>`;
+            }).join('') : '<p class="text-sm text-gray-500 bg-gym-dark border border-gray-800 rounded-xl p-4 text-center">Nessun integratore. Se non ne usi, va benissimo: una dieta varia copre quasi sempre tutto.</p>'}</div>
+            <button type="button" class="sp-add w-full px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold mb-4"><i class="fas fa-plus mr-1"></i> Aggiungi integratore</button>
+            ${warnings.length ? `<div class="space-y-2 mb-4">${warnings.map(w => `<p class="text-xs rounded-xl p-3 border ${w.level === 'warn' ? 'border-amber-500 text-amber-300 bg-amber-500 bg-opacity-10' : 'border-gray-800 text-gray-300 bg-gym-dark'}"><i class="fas ${w.level === 'warn' ? 'fa-triangle-exclamation' : 'fa-circle-info'} mr-1"></i>${escapeHtml(w.text)}</p>`).join('')}</div>` : ''}
+            ${menu && list.length ? `<p class="text-xs text-gray-400 mb-3"><i class="fas fa-utensils text-gym-gold mr-1"></i> Il menù ne tiene conto: dal cibo ${menu.foodTargets && menu.foodTargets.kcal ? `circa ${menu.foodTargets.kcal.toLocaleString('it-IT')} kcal e ` : ''}${menu.foodTargets && menu.foodTargets.protein ? `${menu.foodTargets.protein} g di proteine` : ''} al giorno.</p>` : ''}
+            <p class="text-[11px] text-gray-500">Gli integratori non sostituiscono una dieta varia e l'app non suggerisce dosi: segui l'etichetta. Chiedi al medico o al farmacista se prendi farmaci, sei in gravidanza o hai patologie. Limiti di sicurezza: EFSA.</p>
+            ${menu ? '<button type="button" class="sp-menu mt-4 w-full px-4 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold"><i class="fas fa-utensils mr-1"></i> Torna al menù</button>' : ''}`);
+        body.querySelector('.sp-add').onclick = () => openSupplementForm(null);
+        body.querySelectorAll('.sp-edit').forEach(b => { b.onclick = () => openSupplementForm(parseInt(b.dataset.edit, 10)); });
+        const back = body.querySelector('.sp-menu'); if (back) back.onclick = () => openFood();
+    }
+
+    function openSupplementForm(index, chosenType) {
+        const list = loadSupps();
+        const existing = index !== null ? list[index] : null;
+        const type = chosenType || (existing && existing.type);
+        if (!type) {
+            const body = openSheet('Che integratore usi?', `
+                <div class="grid grid-cols-2 gap-2">${Object.entries(Supp.CATALOG).map(([id, c]) =>
+                    `<button type="button" data-type="${id}" class="sp-type flex items-center gap-2 text-left px-3 py-3 rounded-xl border border-gray-700 hover:border-gym-gold bg-gym-dark"><span class="text-xl" aria-hidden="true">${c.icon}</span><span class="text-sm font-bold text-white leading-tight">${escapeHtml(c.n)}</span></button>`).join('')}</div>
+                <button type="button" class="sp-back mt-4 w-full px-4 py-3 rounded-xl border border-gray-700 text-gray-300 text-sm font-bold">Indietro</button>`);
+            body.querySelectorAll('.sp-type').forEach(b => { b.onclick = () => openSupplementForm(null, b.dataset.type); });
+            body.querySelector('.sp-back').onclick = openSupplements;
+            return;
+        }
+        const c = Supp.CATALOG[type];
+        const v = existing || { type, name: c.n, qty: c.qty, unit: c.unit, servings: 1, when: 'ogni', kcal: c.kcal, p: c.p, caffeine: c.caffeine || 0, vitd: c.vitd || 0, mg: c.mg || 0 };
+        const inputCls = 'w-full bg-gym-dark border border-gray-700 rounded-xl px-3 py-3 text-white text-sm focus:border-gym-gold focus:outline-none';
+        const numField = (cls, label, val, hint) => `<label class="block"><span class="text-xs text-gray-400">${label}</span><input type="text" inputmode="decimal" class="${cls} ${inputCls} mt-1" value="${escapeHtml(String(val ?? '').replace('.', ','))}">${hint ? `<span class="text-[11px] text-gray-500">${hint}</span>` : ''}</label>`;
+        const showCaf = type === 'preworkout' || type === 'caffeina' || (existing && existing.caffeine);
+        const showVitD = type === 'vitamina_d' || type === 'multivitaminico';
+        const showMg = type === 'magnesio';
+        const body = openSheet(existing ? 'Modifica integratore' : c.n, `
+            <p class="text-xs text-gray-400 mb-4">${c.icon} ${escapeHtml(c.note)}</p>
+            <label class="block mb-3"><span class="text-xs text-gray-400">Nome (facoltativo, es. la marca)</span><input type="text" class="sf-name ${inputCls} mt-1" value="${escapeHtml(v.name || '')}"></label>
+            <div class="grid grid-cols-2 gap-2 mb-3">
+                ${numField('sf-qty', `Porzione (${c.unit === 'pz' ? 'pezzi o capsule' : 'grammi'})`, v.qty)}
+                ${numField('sf-servings', 'Porzioni al giorno', v.servings)}
+            </div>
+            <p class="text-xs text-gray-400 mb-2">Quando la prendi?</p>
+            <div class="mb-4">${chipGroup('when', [['ogni', 'Ogni giorno'], ['allenamento', 'Solo nei giorni di allenamento']], v.when)}</div>
+            <p class="text-xs text-gym-goldLight mb-2">Per porzione, dall'etichetta:</p>
+            <div class="grid grid-cols-2 gap-2 mb-3">
+                ${numField('sf-kcal', 'Calorie (kcal)', v.kcal)}
+                ${numField('sf-p', 'Proteine (g)', v.p)}
+                ${showCaf ? numField('sf-caf', 'Caffeina (mg)', v.caffeine) : ''}
+                ${showVitD ? numField('sf-vitd', 'Vitamina D (µg)', v.vitd, '1000 UI = 25 µg') : ''}
+                ${showMg ? numField('sf-mg', 'Magnesio (mg)', v.mg) : ''}
+            </div>
+            <p class="sf-error text-sm text-red-400 mb-3 hidden"></p>
+            <button type="button" class="sf-save w-full px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold">Salva</button>
+            ${existing ? '<button type="button" class="sf-del w-full mt-2 px-4 py-3 rounded-xl text-red-400 text-sm font-bold"><i class="fas fa-trash mr-1"></i> Elimina</button>' : ''}
+            <button type="button" class="sf-back w-full mt-2 px-4 py-3 rounded-xl border border-gray-700 text-gray-300 text-sm font-bold">Annulla</button>`);
+        const state = { when: v.when };
+        wireChips(body, state);
+        const val = cls => { const el = body.querySelector('.' + cls); return el ? num(el.value) : 0; };
+        body.querySelector('.sf-save').onclick = () => {
+            const err = body.querySelector('.sf-error');
+            const rec = {
+                type, name: body.querySelector('.sf-name').value.trim() || c.n, unit: c.unit,
+                qty: val('sf-qty') || c.qty, servings: val('sf-servings'), when: state.when,
+                kcal: val('sf-kcal'), p: val('sf-p'), caffeine: val('sf-caf'), vitd: val('sf-vitd'), mg: val('sf-mg')
+            };
+            if (!(rec.servings > 0 && rec.servings <= 10)) { err.textContent = 'Scrivi quante porzioni prendi al giorno (es. 1 o 0,5).'; err.classList.remove('hidden'); return; }
+            if (rec.kcal > 1500 || rec.p > 100 || rec.caffeine > 1000) { err.textContent = 'Controlla i valori: sembrano troppo alti per una porzione.'; err.classList.remove('hidden'); return; }
+            const all = loadSupps();
+            if (existing) all[index] = rec; else all.push(rec);
+            saveJSON(SUPP_KEY, all);
+            refreshMenuWithSupps();
+            openSupplements();
+            if (loadJSON(MENU_KEY, null) && (rec.kcal || rec.p)) showToast('Porzioni del menù ricalcolate');
+        };
+        const del = body.querySelector('.sf-del');
+        if (del) del.onclick = () => { const all = loadSupps(); all.splice(index, 1); saveJSON(SUPP_KEY, all); refreshMenuWithSupps(); openSupplements(); };
+        body.querySelector('.sf-back').onclick = openSupplements;
+    }
+
     $('foodBtn').onclick = () => { closeSidebar(); openFood(); };
 
     // --- GUIDA INIZIALE ---
@@ -1897,7 +2041,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
         ['🏋️', 'Benvenuto in GymApp', 'Carica la scheda della tua palestra (PDF o testo) oppure tocca <b>Crea la mia scheda</b>: rispondi a poche domande e la preparo io per 4 settimane.'],
         ['✅', 'Durante l\'allenamento', 'Tocca i <b>cerchietti</b> quando finisci una serie: parte il timer di recupero. Scrivi il <b>peso</b> usato: l\'app ricorda l\'ultima volta e i tuoi record 🏆.'],
         ['🎞️', 'Come si fa l\'esercizio', 'Tocca la <b>foto</b> dell\'esercizio per vedere l\'esecuzione, cercarlo su YouTube o aggiungere il <b>tuo video</b>.'],
-        ['🥗', 'Alimentazione', 'Con <i class="fas fa-utensils text-gym-gold"></i> in alto crei il <b>menù della settimana</b>: in automatico o con quello che hai in frigo e in dispensa, rispettando dieta e allergie. C\'è anche la <b>lista della spesa</b>.'],
+        ['🥗', 'Alimentazione', 'Con <i class="fas fa-utensils text-gym-gold"></i> in alto crei il <b>menù della settimana</b>: in automatico o con quello che hai in frigo e in dispensa, rispettando dieta e allergie, con la <b>lista della spesa</b>. Se usi <b>integratori</b> (proteine, creatina, vitamine...) aggiungili: il menù ricalcola le porzioni.'],
         ['📈', 'Progressi e backup', 'A fine seduta tocca <b>Termina allenamento</b>. Con <i class="fas fa-chart-simple text-gym-gold"></i> in alto trovi calendario, record, peso corporeo e il <b>backup</b> dei dati.']
     ];
     function openGuide(i) {
