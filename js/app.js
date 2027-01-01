@@ -2123,6 +2123,27 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     $('foodBtn').onclick = () => { closeSidebar(); openFood(); };
 
+    // --- NOVITÀ DELLE VERSIONI ---
+    function compareVersions(a, b) {
+        const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
+        for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0); }
+        return 0;
+    }
+    function openNews(since) {
+        const log = Array.isArray(self.APP_CHANGELOG) ? self.APP_CHANGELOG : [];
+        const list = since ? log.filter(c => compareVersions(c.v, since) > 0) : log;
+        if (!list.length) { if (since) showToast(`GymApp aggiornata alla versione ${APP_VERSION}`); return; }
+        openSheet(since ? `Novità della versione ${APP_VERSION} 🎁` : 'Novità di GymApp', `
+            ${since ? `<p class="text-sm text-gray-400 mb-4">Hai aggiornato GymApp dalla versione ${escapeHtml(since)}. Ecco cosa c'è di nuovo:</p>` : ''}
+            <div class="space-y-4">${list.map((c, idx) => `
+                <div class="bg-gym-dark border ${idx === 0 ? 'border-gym-gold' : 'border-gray-800'} rounded-xl p-4">
+                    <p class="text-sm font-bold ${idx === 0 ? 'text-gym-gold' : 'text-white'} mb-2">Versione ${escapeHtml(c.v)}${c.v === APP_VERSION ? ' · la tua' : ''}</p>
+                    <ul class="space-y-1.5">${c.items.map(t => `<li class="text-sm text-gray-300 flex gap-2"><i class="fas fa-check text-gym-gold mt-1"></i><span>${escapeHtml(t)}</span></li>`).join('')}</ul>
+                </div>`).join('')}</div>
+            <button type="button" class="sheet-close mt-5 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">${since ? 'Ok, iniziamo' : 'Chiudi'}</button>`);
+        sheetBody.querySelector('.sheet-close').onclick = closeSheet;
+    }
+
     // --- PRIVACY E CANCELLAZIONE DEI DATI ---
     function openPrivacy() {
         const body = openSheet('Privacy e dati', `
@@ -2232,17 +2253,31 @@ Stacchi 5x3 rec 3 min (usa cintura)
         const askVersion = worker => new Promise(resolve => {
             try {
                 const ch = new MessageChannel();
-                ch.port1.onmessage = e => resolve(e.data && e.data.version);
+                ch.port1.onmessage = e => resolve(e.data || {});
                 worker.postMessage({ type: 'GET_VERSION' }, [ch.port2]);
-                setTimeout(() => resolve(''), 1500);
-            } catch (e) { resolve(''); }
+                setTimeout(() => resolve({}), 1500);
+            } catch (e) { resolve({}); }
         });
 
         const offerUpdate = async worker => {
-            const v = await askVersion(worker);
+            const info = await askVersion(worker);
+            const v = typeof info.version === 'string' ? info.version.replace(/[<>]/g, '') : '';
             updateText.textContent = v
-                ? `È disponibile la versione ${v} (hai la ${APP_VERSION}).`
+                ? `È disponibile la versione ${v} (hai la ${APP_VERSION}). Novità:`
                 : 'È uscita una nuova versione di GymApp.';
+            const news = $('updateNews');
+            const items = Array.isArray(info.news) ? info.news.filter(x => typeof x === 'string').slice(0, 4) : [];
+            news.innerHTML = '';
+            items.forEach(t => {
+                const li = document.createElement('li');
+                li.className = 'flex gap-2';
+                const ic = document.createElement('i'); ic.className = 'fas fa-check text-gym-gold mt-0.5';
+                const sp = document.createElement('span'); sp.textContent = t;
+                li.append(ic, sp);
+                news.appendChild(li);
+            });
+            news.classList.toggle('hidden', !items.length);
+            if (!items.length && v) updateText.textContent = `È disponibile la versione ${v} (hai la ${APP_VERSION}).`;
             show(updateBanner);
             updateBtn.onclick = () => {
                 updateBtn.disabled = true;
@@ -2279,7 +2314,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     document.querySelectorAll('.app-credits').forEach(el => {
         el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymApp')}. Tutti i diritti riservati.</p>`
             + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '')
-            + `<p class="mt-1"><button type="button" class="privacy-open underline text-gray-600 hover:text-gym-gold">Privacy</button> · <button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
+            + `<p class="mt-1"><button type="button" class="news-open underline text-gray-600 hover:text-gym-gold">Novità</button> · <button type="button" class="privacy-open underline text-gray-600 hover:text-gym-gold">Privacy</button> · <button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
             + `<button type="button" class="support-open mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gym-gold border-opacity-50 text-gym-gold font-bold text-xs hover:bg-gym-gold hover:text-black transition"><span aria-hidden="true">☕</span> Offrimi un caffè o una pizza <span aria-hidden="true">🍕</span></button>`;
     });
 
@@ -2302,6 +2337,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     document.addEventListener('click', e => {
         if (e.target.closest('.support-open')) { closeSidebar(); show(supportModal); }
         if (e.target.closest('.privacy-open')) { closeSidebar(); openPrivacy(); }
+        if (e.target.closest('.news-open')) { closeSidebar(); openNews(null); }
         if (e.target.closest('.repair-open') && window.__gymRepair) {
             if (confirm("Ripristino la memoria offline dell'app. Schede, progressi e i tuoi video restano salvati. Continuo?")) window.__gymRepair();
         }
@@ -2313,7 +2349,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
     try {
         const lastSeen = localStorage.getItem('gym_last_version');
         if (APP_VERSION && lastSeen && lastSeen !== APP_VERSION) {
-            setTimeout(() => showToast(`GymApp aggiornata alla versione ${APP_VERSION}`), 600);
+            // Dopo l'aggiornamento: riepilogo di tutte le novità dalla versione che avevi
+            setTimeout(() => { if (sheetModal.classList.contains('hidden')) openNews(lastSeen); else showToast(`GymApp aggiornata alla versione ${APP_VERSION}`); }, 700);
         }
         if (APP_VERSION) localStorage.setItem('gym_last_version', APP_VERSION);
     } catch (e) { /* ignora */ }

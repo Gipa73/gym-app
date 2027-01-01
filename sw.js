@@ -47,7 +47,8 @@ self.addEventListener('activate', event => {
 self.addEventListener('message', event => {
     if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
     if (event.data && event.data.type === 'GET_VERSION' && event.ports[0]) {
-        event.ports[0].postMessage({ version: self.APP_VERSION });
+        const entry = (self.APP_CHANGELOG || []).find(c => c.v === self.APP_VERSION);
+        event.ports[0].postMessage({ version: self.APP_VERSION, news: entry ? entry.items : [] });
     }
 });
 

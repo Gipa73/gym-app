@@ -16,6 +16,7 @@ textarea, input { -webkit-user-select: text; user-select: text; }
 .safe-top-inset { padding-top: env(safe-area-inset-top); }
 .safe-pad-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 .sheet-panel { max-height: 92vh; max-height: 92dvh; }
+.update-banner { top: max(0.75rem, env(safe-area-inset-top)); }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 .shadow-gold { box-shadow: 0 4px 15px rgba(212, 175, 55, 0.25); }

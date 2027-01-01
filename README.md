@@ -17,7 +17,10 @@ Per provarla sul computer: `python3 -m http.server 8000` dentro la cartella, poi
 - **iPhone / Safari**: Condividi → "Aggiungi alla schermata Home" (il pulsante "Installa" mostra le istruzioni)
 
 ## Aggiornarla
-Dopo aver modificato un file, aumenta `APP_VERSION` in `js/version.js` (es. da `1.3.0` a `1.3.1`).
+Dopo aver modificato un file, aumenta `APP_VERSION` in `js/version.js` (es. da `1.8.2` a `1.8.3`)
+e **aggiungi in cima ad `APP_CHANGELOG` le novità** della versione, con frasi brevi e semplici:
+compaiono nell'avviso "Aggiornamento disponibile", nella schermata "Novità" dopo l'aggiornamento
+e nel link "Novità" in fondo alla pagina.
 Lì trovi anche anno e titolare del copyright mostrati nell'app.
 L'app controlla da sola gli aggiornamenti (all'apertura e ogni ora): chi l'ha installata vede
 l'avviso "Aggiornamento disponibile – versione X" e, dopo aver toccato **Aggiorna**, la conferma
