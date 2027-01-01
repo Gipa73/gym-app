@@ -1446,7 +1446,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
             ${prs.length ? `<div class="rounded-xl p-3 border border-gym-gold bg-gym-gold bg-opacity-10 mb-4"><p class="font-bold text-gym-gold mb-1"><i class="fas fa-trophy mr-1"></i> Nuovi record</p>${prs.map(p => `<p class="text-sm text-white">${escapeHtml(p)}</p>`).join('')}</div>` : ''}
             <p class="text-sm text-gray-300"><i class="fas fa-calendar-check text-gym-gold mr-1"></i> Questa settimana: <b class="text-white">${week.thisWeek}/${week.goal}</b> allenamenti${week.streak > 1 ? ` · <b class="text-white">${week.streak}</b> settimane di fila` : ''}</p>
             <p class="text-xs text-gray-500 mt-3">Le serie sono state azzerate per la prossima volta: pesi e record restano nello storico.</p>
-            <button type="button" class="sheet-close mt-5 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">Chiudi</button>`);
+            <button type="button" class="sheet-close mt-5 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">Chiudi</button>
+            <button type="button" class="invite-open mt-2 w-full px-6 py-3 rounded-full border border-gray-700 text-gray-300 text-sm font-bold"><i class="fas fa-user-plus mr-1"></i> Ti alleni con qualcuno? Invitalo su GymApp</button>`);
         sheetBody.querySelector('.sheet-close').onclick = closeSheet;
     }
 
@@ -1527,6 +1528,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
                     <button type="button" class="bk-export px-3 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-download mr-1"></i> Salva backup</button>
                     <label class="px-3 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold text-center cursor-pointer"><i class="fas fa-upload mr-1"></i> Ripristina<input type="file" accept=".json,application/json" class="bk-import hidden"></label>
                 </div>
+                <button type="button" class="invite-open mt-3 w-full px-3 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold"><i class="fas fa-user-plus mr-1"></i> Invita un amico</button>
                 <button type="button" class="guide-open mt-3 w-full text-xs text-gray-500 underline">Rivedi la guida dell'app</button>
                 <button type="button" class="privacy-open mt-2 w-full text-xs text-gray-500 underline">Privacy e cancellazione dei dati</button>
             </div>`);
@@ -2670,6 +2672,48 @@ Stacchi 5x3 rec 3 min (usa cintura)
         body.querySelector('.pc-back').onclick = openProgress;
     }
 
+    // --- INVITA UN AMICO ---
+    // Condivide solo l'indirizzo dell'app: nessun dato personale.
+    function appUrl() { return `${location.origin}${location.pathname}`; }
+    function openInvite() {
+        const url = appUrl();
+        const message = `Mi alleno con GymApp: schede su misura, timer, menù della settimana e progressi. È gratis, senza pubblicità e senza registrazione. Installala da qui: ${url}`;
+        const hasScheda = sectionsData.length > 0;
+        const body = openSheet('Invita un amico', `
+            <p class="text-sm text-gray-300 text-center mb-4">Fai inquadrare questo codice al tuo compagno di allenamento: si apre GymApp e può installarla subito.</p>
+            <div class="inv-qr bg-white rounded-2xl p-3 mx-auto qr-box" role="img" aria-label="Codice QR per aprire GymApp"></div>
+            <p class="text-center mt-3"><span class="inline-block bg-gym-dark border border-gray-700 rounded-xl px-3 py-2 text-sm font-bold text-gym-goldLight break-all">${escapeHtml(url.replace(/^https?:\/\//, ''))}</span></p>
+            <div class="grid grid-cols-2 gap-2 mt-5">
+                <a class="inv-wa col-span-2 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold" target="_blank" rel="noopener"><i class="fas fa-comment-dots"></i> Invia su WhatsApp</a>
+                <button type="button" class="inv-share px-3 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold"><i class="fas fa-share-nodes mr-1"></i> Condividi</button>
+                <button type="button" class="inv-copy px-3 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold"><i class="fas fa-copy mr-1"></i> Copia link</button>
+            </div>
+            ${hasScheda ? '<button type="button" class="inv-scheda mt-3 w-full px-4 py-3 rounded-xl border border-gray-700 text-gray-200 text-sm font-bold"><i class="fas fa-dumbbell mr-1"></i> Condividi anche la tua scheda</button>' : ''}
+            <p class="text-[11px] text-gray-500 text-center mt-4"><i class="fas fa-lock mr-1"></i>Condividi solo il link dell'app: i tuoi dati restano sul tuo telefono. Su iPhone va aperta con Safari.</p>`);
+        try {
+            const qr = qrcode(0, 'M');
+            qr.addData(url, 'Byte');
+            qr.make();
+            body.querySelector('.inv-qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 4, scalable: true });
+            const svg = body.querySelector('.inv-qr svg');
+            if (svg) { svg.setAttribute('width', '100%'); svg.setAttribute('height', '100%'); svg.setAttribute('shape-rendering', 'crispEdges'); }
+        } catch (e) { const q = body.querySelector('.inv-qr'); if (q) q.remove(); }
+        body.querySelector('.inv-wa').href = `https://wa.me/?text=${encodeURIComponent(message)}`;
+        body.querySelector('.inv-share').onclick = async () => {
+            try {
+                if (navigator.share) { await navigator.share({ title: 'GymApp', text: message.replace(url, '').trim(), url }); return; }
+                await navigator.clipboard.writeText(message);
+                showToast('Messaggio copiato: incollalo dove vuoi');
+            } catch (e) { if (!(e && e.name === 'AbortError')) showToast('Non riesco a condividere'); }
+        };
+        body.querySelector('.inv-copy').onclick = async () => {
+            try { await navigator.clipboard.writeText(url); showToast('Link copiato'); }
+            catch (e) { showToast('Non riesco a copiare: tieni premuto sul link'); }
+        };
+        const sc = body.querySelector('.inv-scheda');
+        if (sc) sc.onclick = () => openShare();
+    }
+
     // --- NOVITÀ DELLE VERSIONI ---
     function compareVersions(a, b) {
         const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
@@ -2866,6 +2910,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
         el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymApp')}. Tutti i diritti riservati.</p>`
             + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '')
             + `<p class="mt-1"><button type="button" class="news-open underline text-gray-600 hover:text-gym-gold">Novità</button> · <button type="button" class="privacy-open underline text-gray-600 hover:text-gym-gold">Privacy</button> · <button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
+            + `<button type="button" class="invite-open mt-3 mr-2 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-gym-gold text-black font-bold text-xs hover:shadow-gold transition"><i class="fas fa-user-plus"></i> Invita un amico</button>`
             + `<button type="button" class="support-open mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gym-gold border-opacity-50 text-gym-gold font-bold text-xs hover:bg-gym-gold hover:text-black transition"><span aria-hidden="true">☕</span> Offrimi un caffè o una pizza <span aria-hidden="true">🍕</span></button>`;
     });
 
@@ -2887,6 +2932,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     document.addEventListener('click', e => {
         if (e.target.closest('.support-open')) { closeSidebar(); show(supportModal); }
+        if (e.target.closest('.invite-open')) { closeSidebar(); openInvite(); }
         if (e.target.closest('.privacy-open')) { closeSidebar(); openPrivacy(); }
         if (e.target.closest('.news-open')) { closeSidebar(); openNews(null); }
         if (e.target.closest('.repair-open') && window.__gymRepair) {

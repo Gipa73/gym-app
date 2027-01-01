@@ -46,6 +46,11 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
 
+## Novità 1.9.1
+- **Invita un amico**: QR grande con l'indirizzo dell'app da far inquadrare, invio su WhatsApp, condivisione
+  e copia del link (solo l'indirizzo, nessun dato personale). Si apre dal pulsante in fondo alla pagina,
+  dalla pagina Progressi e dal riepilogo di fine allenamento.
+
 ## Novità 1.9.0
 - **Timer a intervalli** (pulsante "Timer" sopra gli esercizi, oppure "Avvia timer" sugli esercizi a tempo):
   Tabata 20/10, 40/20, 30/30, EMOM o personalizzato; fasi colorate, bip negli ultimi 3 secondi,
