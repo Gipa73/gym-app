@@ -43,6 +43,22 @@ Trazioni 4x6 rec 2' https://youtu.be/XXXXXXXXXXX
 Funzionano anche le tabelle nei PDF (Esercizio | Serie | Ripetizioni | Recupero) e i file CSV
 (`Panca;4;10;90s;note`).
 
+## Sicurezza e privacy (1.8.1)
+- **Nessun server**: tutti i dati (schede, pesi, peso corporeo, età, allergie, menù, integratori, foto e video)
+  restano nel browser del telefono. Niente account, pubblicità, statistiche o tracciamento.
+- **Content Security Policy**: la pagina esegue solo i file dell'app (nessuno script esterno o inserito nel
+  codice), non può inviare dati ad altri siti e apre iframe solo verso youtube-nocookie.com.
+  Nessun referrer verso i siti esterni. L'iframe di YouTube è in sandbox.
+- **Dati ripuliti**: tutto ciò che viene letto dalla memoria (anche da PDF o backup importati) passa da
+  `sanitizeData`: niente `<` `>` nelle stringhe, solo numeri validi, niente chiavi pericolose.
+- **Backup**: password facoltativa (AES-GCM 256 con chiave PBKDF2-SHA-256, 250.000 iterazioni). Il ripristino
+  accetta solo chiavi `gym_*`, solo foto/video contenuti nel file (nessun indirizzo esterno) e scarta i valori non validi.
+- **pdf.js**: `isEvalSupported: false`, mitigazione della vulnerabilità CVE-2024-4367.
+  Da valutare in futuro l'aggiornamento a pdf.js 4.2.67 o successivo.
+- **Privacy** (link in fondo alla pagina) spiega dove stanno i dati; **Cancella tutti i miei dati** elimina
+  memoria, foto e video, cache e service worker.
+- Nota: GitHub Pages, come ogni hosting, registra dati tecnici delle visite (es. indirizzo IP).
+
 ## Novità 1.8.0: integratori
 - Nella pagina **Alimentazione** c'è il pulsante **Integratori**: proteine del siero (whey), caseina, proteine
   vegetali, gainer, barrette, aminoacidi, creatina, pre-workout, caffeina, multivitaminico, vitamina D,

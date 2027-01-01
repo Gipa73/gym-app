@@ -181,10 +181,27 @@
     function saveJSON(key, value) {
         try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { console.warn('Salvataggio non riuscito:', e); }
     }
+    // Sicurezza: i dati salvati (anche da backup o PDF importati) vengono ripuliti a ogni lettura.
+    // Nelle stringhe non possono esserci < o >, quindi nessun tag HTML può finire nella pagina.
+    function sanitizeData(value, depth = 0) {
+        if (depth > 12) return null;
+        if (typeof value === 'string') return value.replace(/[<>]/g, '').slice(0, 5000);
+        if (typeof value === 'number') return isFinite(value) ? value : 0;
+        if (Array.isArray(value)) return value.slice(0, 5000).map(v => sanitizeData(v, depth + 1));
+        if (value && typeof value === 'object') {
+            const out = {};
+            Object.keys(value).slice(0, 5000).forEach(k => {
+                if (k === '__proto__' || k === 'constructor' || k === 'prototype') return;
+                out[k.replace(/[<>]/g, '')] = sanitizeData(value[k], depth + 1);
+            });
+            return out;
+        }
+        return value === undefined ? null : value;
+    }
     function loadJSON(key, fallback) {
         try {
             const raw = localStorage.getItem(key);
-            return raw ? JSON.parse(raw) : fallback;
+            return raw ? sanitizeData(JSON.parse(raw)) : fallback;
         } catch (e) { return fallback; }
     }
     const saveSectionsToStorage = data => saveJSON(STORAGE_KEYS.sections, data);
@@ -718,7 +735,8 @@
     async function extractPdfText(arrayBuffer) {
         if (typeof pdfjsLib === 'undefined') throw new Error('Lettore PDF non disponibile. Ricarica la pagina.');
         pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) }).promise;
+        // isEvalSupported: false = mitigazione della vulnerabilità CVE-2024-4367 di pdf.js
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer), isEvalSupported: false, enableXfa: false }).promise;
         const out = [];
         let cols = null; // posizioni x delle colonne della tabella
 
@@ -1025,7 +1043,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
             if (!navigator.onLine) {
                 mediaStage.innerHTML = `<div class="text-center text-gray-400 text-sm p-6"><i class="fas fa-wifi text-3xl text-gym-gold opacity-60 mb-3 block"></i>Serve una connessione per vedere il video YouTube.</div>`;
             } else {
-                mediaStage.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(src.ytId)}?playsinline=1&rel=0" title="Video esecuzione" frameborder="0" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
+                mediaStage.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(src.ytId)}?playsinline=1&rel=0" title="Video esecuzione" frameborder="0" sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`;
             }
         }
     }
@@ -1439,12 +1457,15 @@ Stacchi 5x3 rec 3 min (usa cintura)
             <div class="bg-gym-dark rounded-xl p-4 border border-gray-800">
                 <p class="text-sm font-bold text-white mb-1"><i class="fas fa-shield-halved text-gym-gold mr-1"></i> Backup dei dati</p>
                 <p class="text-xs text-gray-500 mb-3">I dati stanno solo su questo telefono. Salva un backup (su Drive, WhatsApp o email) per non perderli se cambi telefono.</p>
-                <label class="flex items-center gap-2 text-xs text-gray-300 mb-3"><input type="checkbox" class="bk-media accent-yellow-500"> Includi le mie foto e i miei video (file più grande)</label>
+                <label class="flex items-center gap-2 text-xs text-gray-300 mb-2"><input type="checkbox" class="bk-media accent-yellow-500"> Includi le mie foto e i miei video (file più grande)</label>
+                <input type="password" autocomplete="new-password" class="bk-pass w-full bg-gym-card border border-gray-700 rounded-lg px-3 py-2 text-white text-sm mb-1 focus:border-gym-gold focus:outline-none" placeholder="Password per proteggerlo (facoltativa)">
+                <p class="text-[11px] text-gray-500 mb-3">Il backup contiene peso, allergie e allenamenti: con una password nessuno può leggerlo. Se la dimentichi non si può recuperare.</p>
                 <div class="grid grid-cols-2 gap-2">
                     <button type="button" class="bk-export px-3 py-3 rounded-xl bg-gym-gold text-black text-sm font-bold"><i class="fas fa-download mr-1"></i> Salva backup</button>
                     <label class="px-3 py-3 rounded-xl border border-gym-gold text-gym-gold text-sm font-bold text-center cursor-pointer"><i class="fas fa-upload mr-1"></i> Ripristina<input type="file" accept=".json,application/json" class="bk-import hidden"></label>
                 </div>
                 <button type="button" class="guide-open mt-3 w-full text-xs text-gray-500 underline">Rivedi la guida dell'app</button>
+                <button type="button" class="privacy-open mt-2 w-full text-xs text-gray-500 underline">Privacy e cancellazione dei dati</button>
             </div>`);
 
         const setGoal = d => { localStorage.setItem(GOAL_KEY, String(Math.min(7, Math.max(1, goal + d)))); openProgress(); };
@@ -1461,7 +1482,11 @@ Stacchi 5x3 rec 3 min (usa cintura)
             showToast('Peso salvato');
             openProgress();
         };
-        body.querySelector('.bk-export').onclick = () => exportBackup(body.querySelector('.bk-media').checked);
+        body.querySelector('.bk-export').onclick = () => {
+            const pwd = body.querySelector('.bk-pass').value;
+            if (pwd && pwd.length < 6) { showToast('La password deve avere almeno 6 caratteri'); return; }
+            exportBackup(body.querySelector('.bk-media').checked, pwd);
+        };
         body.querySelector('.bk-import').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); });
         body.querySelector('.guide-open').onclick = () => openGuide(0);
     }
@@ -1493,7 +1518,26 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     // --- BACKUP ---
     const blobToDataUrl = blob => new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(r.error); r.readAsDataURL(blob); });
-    async function exportBackup(includeMedia) {
+    // Cifratura facoltativa del backup: AES-GCM con chiave derivata dalla password (PBKDF2, 250.000 iterazioni)
+    const b64 = buf => { let s = ''; new Uint8Array(buf).forEach(b => { s += String.fromCharCode(b); }); return btoa(s); };
+    const unb64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
+    async function deriveKey(password, salt) {
+        const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+    async function encryptText(text, password) {
+        const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await deriveKey(password, salt);
+        const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text));
+        return { app: 'GymApp', format: 2, encrypted: true, salt: b64(salt), iv: b64(iv), data: b64(data) };
+    }
+    async function decryptText(obj, password) {
+        const key = await deriveKey(password, unb64(obj.salt));
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(obj.iv) }, key, unb64(obj.data));
+        return new TextDecoder().decode(plain);
+    }
+
+    async function exportBackup(includeMedia, password) {
         try {
             const data = { app: 'GymApp', format: 1, version: APP_VERSION, exportedAt: new Date().toISOString(), storage: {}, media: [] };
             for (let i = 0; i < localStorage.length; i++) {
@@ -1505,7 +1549,8 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 else if (includeMedia && rec.blob) data.media.push({ key, kind: 'file', mime: rec.mime, name: rec.name, data: await blobToDataUrl(rec.blob) });
             }
             const name = `GymApp-backup-${dayStr()}.json`;
-            const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+            const payload = password ? JSON.stringify(await encryptText(JSON.stringify(data), password)) : JSON.stringify(data);
+            const file = new File([payload], name, { type: 'application/json' });
             if (navigator.canShare && navigator.canShare({ files: [file] })) {
                 try { await navigator.share({ files: [file], title: 'Backup GymApp' }); showToast('Backup pronto'); return; }
                 catch (e) { if (e && e.name === 'AbortError') return; }
@@ -1520,18 +1565,38 @@ Stacchi 5x3 rec 3 min (usa cintura)
             showToast('Non riesco a creare il backup');
         }
     }
+    const MAX_BACKUP_BYTES = 400 * 1024 * 1024;
     async function importBackup(file) {
         try {
-            const data = JSON.parse(await file.text());
-            if (!data || !['GymApp', 'GymAI'].includes(data.app) /* accetta anche i backup col vecchio nome */ || typeof data.storage !== 'object') throw new Error('Questo file non è un backup di GymApp.');
-            if (!confirm(`Ripristino il backup del ${new Date(data.exportedAt).toLocaleDateString('it-IT')}? I dati attuali su questo telefono verranno sostituiti.`)) return;
+            if (file.size > MAX_BACKUP_BYTES) throw new Error('Il file è troppo grande per essere un backup di GymApp.');
+            let data = JSON.parse(await file.text());
+            if (data && data.encrypted) {
+                const pwd = prompt('Questo backup è protetto. Scrivi la password:');
+                if (!pwd) return;
+                try { data = JSON.parse(await decryptText(data, pwd)); }
+                catch (e) { throw new Error('Password sbagliata o file danneggiato.'); }
+            }
+            if (!data || !['GymApp', 'GymAI'].includes(data.app) /* accetta anche i backup col vecchio nome */ || typeof data.storage !== 'object' || Array.isArray(data.storage)) throw new Error('Questo file non è un backup di GymApp.');
+            const when = new Date(data.exportedAt);
+            if (!confirm(`Ripristino il backup${isNaN(when) ? '' : ' del ' + when.toLocaleDateString('it-IT')}? I dati attuali su questo telefono verranno sostituiti.`)) return;
+            // Solo le chiavi di GymApp, solo testo JSON valido, ripulito
+            const entries = Object.entries(data.storage).filter(([k, v]) => /^gym_[a-z_]{1,40}$/.test(k) && typeof v === 'string' && v.length < 20 * 1024 * 1024);
+            const clean = [];
+            for (const [k, v] of entries) {
+                try { clean.push([k, JSON.stringify(sanitizeData(JSON.parse(v)))]); } catch (e) { /* valore non valido: ignorato */ }
+            }
             Object.keys(localStorage).filter(k => k.startsWith('gym_')).forEach(k => localStorage.removeItem(k));
-            Object.entries(data.storage).forEach(([k, v]) => { if (k.startsWith('gym_')) localStorage.setItem(k, v); });
-            for (const m of data.media || []) {
-                if (m.kind === 'youtube') await MediaStore.put(m.key, { kind: 'youtube', ytId: m.ytId, savedAt: Date.now() });
-                else if (m.kind === 'file' && m.data) {
+            clean.forEach(([k, v]) => localStorage.setItem(k, v));
+            for (const m of Array.isArray(data.media) ? data.media : []) {
+                if (!m || typeof m.key !== 'string') continue;
+                const key = m.key.replace(/[<>]/g, '').slice(0, 200);
+                if (m.kind === 'youtube' && /^[\w-]{11}$/.test(m.ytId || '')) {
+                    await MediaStore.put(key, { kind: 'youtube', ytId: m.ytId, savedAt: Date.now() });
+                } else if (m.kind === 'file' && typeof m.data === 'string' && /^data:(image|video)\/[\w.+-]+;base64,/.test(m.data)) {
+                    // solo file contenuti nel backup: nessun indirizzo esterno viene aperto
                     const blob = await (await fetch(m.data)).blob();
-                    await MediaStore.put(m.key, { kind: 'file', blob, mime: m.mime || blob.type, name: m.name, savedAt: Date.now() });
+                    if (!/^(image|video)\//.test(blob.type)) continue;
+                    await MediaStore.put(key, { kind: 'file', blob, mime: blob.type, name: String(m.name || '').replace(/[<>]/g, '').slice(0, 200), savedAt: Date.now() });
                 }
             }
             localStorage.setItem(ONBOARD_KEY, '1');
@@ -1565,11 +1630,11 @@ Stacchi 5x3 rec 3 min (usa cintura)
                 <div><p class="text-sm font-bold text-white mb-2">Altezza <span class="font-normal text-gray-500">(facolt.)</span></p>${input('g-height', 'cm', p.height || '', 'numeric')}</div>
                 <div><p class="text-sm font-bold text-white mb-2">Sesso <span class="font-normal text-gray-500">(facolt.)</span></p>${chipGroup('sex', [['M', 'Uomo'], ['F', 'Donna']], p.sex)}</div>
             </div>
-            ${field('Vuoi anche il menù della settimana?', chipGroup('menu', [['no', 'No, grazie'], ['auto', 'Sì, in automatico'], ['frigo', 'Sì, con quello che ho in casa']], loadJSON('gym_menu', null) ? 'no' : 'auto'))}
+            ${field('Vuoi anche il menù della settimana?', chipGroup('menu', [['no', 'No, grazie'], ['auto', 'Sì, in automatico'], ['frigo', 'Sì, con quello che ho in casa']], getMenu() ? 'no' : 'auto'))}
             <p class="g-error text-sm text-red-400 mb-3 hidden"></p>
             <button type="button" class="g-submit w-full px-6 py-4 rounded-full bg-gym-gold text-black font-bold shadow-gold"><i class="fas fa-wand-magic-sparkles mr-2"></i>Crea la mia scheda</button>
             <p class="text-[11px] text-gray-500 mt-3 text-center">Indicazioni generali, non mediche. Se hai problemi di salute o non ti alleni da tempo, senti prima il medico.</p>`);
-        const state = { days: p.days, goal: p.goal, body: p.body, level: p.level, sex: p.sex, place: p.place || 'palestra', menu: loadJSON('gym_menu', null) ? 'no' : 'auto' };
+        const state = { days: p.days, goal: p.goal, body: p.body, level: p.level, sex: p.sex, place: p.place || 'palestra', menu: getMenu() ? 'no' : 'auto' };
         body.querySelectorAll('[data-group="sex"]').forEach(g => { g.dataset.optional = '1'; }); // il sesso si può deselezionare
         wireChips(body, state);
         body.querySelector('.g-submit').onclick = () => {
@@ -1610,7 +1675,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
             ${a.facts.length ? `<div class="grid grid-cols-1 gap-2 mb-4">${a.facts.map(f => `<div class="bg-gym-dark rounded-xl p-3 border border-gray-800 flex justify-between gap-3 items-center"><div><p class="text-sm text-gray-300">${escapeHtml(f.label)}</p><p class="text-[11px] text-gray-500">${escapeHtml(f.hint)}</p></div><p class="text-lg font-bold text-white whitespace-nowrap">${escapeHtml(f.value)}</p></div>`).join('')}</div>` : ''}
             <ul class="space-y-2 mb-4">${a.tips.map(t => `<li class="text-sm text-gray-300 flex gap-2"><i class="fas fa-check text-gym-gold mt-1"></i><span>${escapeHtml(t)}</span></li>`).join('')}</ul>
             <p class="text-[11px] text-gray-500">${escapeHtml(a.disclaimer)}</p>
-            ${loadJSON('gym_menu', null) ? '' : '<button type="button" class="adv-food mt-5 w-full px-6 py-3 border border-gym-gold text-gym-gold rounded-full font-bold"><i class="fas fa-utensils mr-2"></i>Crea anche il menù della settimana</button>'}
+            ${getMenu() ? '' : '<button type="button" class="adv-food mt-5 w-full px-6 py-3 border border-gym-gold text-gym-gold rounded-full font-bold"><i class="fas fa-utensils mr-2"></i>Crea anche il menù della settimana</button>'}
             <button type="button" class="sheet-close mt-3 w-full px-6 py-3 bg-gym-gold text-black rounded-full font-bold">${justCreated ? 'Inizia' : 'Chiudi'}</button>`);
         sheetBody.querySelector('.sheet-close').onclick = closeSheet;
         const af = sheetBody.querySelector('.adv-food');
@@ -1683,6 +1748,18 @@ Stacchi 5x3 rec 3 min (usa cintura)
         c.setAttribute('aria-pressed', String(on));
         c.classList.toggle('bg-gym-gold', on); c.classList.toggle('text-black', on); c.classList.toggle('border-gym-gold', on);
         c.classList.toggle('border-gray-700', !on); c.classList.toggle('text-gray-300', !on);
+    }
+
+    // Un menù salvato è valido solo se ha 7 giorni con i pasti: altrimenti è come se non ci fosse
+    function getMenu() {
+        const m = loadJSON('gym_menu', null);
+        if (!m || typeof m !== 'object' || !Array.isArray(m.days) || m.days.length !== 7 || !m.prefs || !m.targets) return null;
+        if (!m.days.every(d => d && Array.isArray(d.meals) && d.meals.every(x => x && typeof x.rid === 'string' && typeof x.type === 'string'))) return null;
+        m.prefs.allergies = Array.isArray(m.prefs.allergies) ? m.prefs.allergies : [];
+        m.prefs.pantry = Array.isArray(m.prefs.pantry) ? m.prefs.pantry : [];
+        ['kcal', 'protein'].forEach(k => { if (typeof m.targets[k] !== 'number') m.targets[k] = null; });
+        if (m.foodTargets) ['kcal', 'protein'].forEach(k => { if (typeof m.foodTargets[k] !== 'number') m.foodTargets[k] = m.targets[k]; });
+        return m;
     }
 
     function foodProfile() {
@@ -1779,7 +1856,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     let foodDay = null;
     function openFood(day) {
-        const menu = loadJSON(MENU_KEY, null);
+        const menu = getMenu();
         if (!menu) { openFoodSetup(); return; }
         if (!menu.foodTargets) { Menu.applySupplements(menu, loadSupps(), foodProfile() || {}); saveJSON(MENU_KEY, menu); }
         const supp = menu.supp || { kcal: 0, p: 0 };
@@ -1873,7 +1950,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     }
 
     function openShopping() {
-        const menu = loadJSON(MENU_KEY, null);
+        const menu = getMenu();
         if (!menu) return;
         const groups = Menu.shoppingList(menu);
         const stored = loadJSON(SHOP_KEY, null);
@@ -1916,11 +1993,21 @@ Stacchi 5x3 rec 3 min (usa cintura)
     // --- INTEGRATORI ---
     const SUPP_KEY = 'gym_supplements';
     const Supp = self.GymSupplements;
-    const loadSupps = () => loadJSON(SUPP_KEY, []) || [];
+    const loadSupps = () => {
+        const list = loadJSON(SUPP_KEY, []);
+        if (!Array.isArray(list)) return [];
+        return list.filter(x => x && typeof x === 'object' && Supp.CATALOG[x.type]).map(x => {
+            const o = Object.assign({}, x);
+            ['qty', 'servings', 'kcal', 'p', 'caffeine', 'vitd', 'mg'].forEach(k => { o[k] = Math.max(0, Number(o[k]) || 0); });
+            o.when = o.when === 'allenamento' ? 'allenamento' : 'ogni';
+            o.unit = o.unit === 'pz' ? 'pz' : 'g';
+            return o;
+        });
+    };
 
     // Dopo ogni modifica agli integratori il menù ricalcola le porzioni (stessi piatti)
     function refreshMenuWithSupps() {
-        const menu = loadJSON(MENU_KEY, null);
+        const menu = getMenu();
         if (!menu) return;
         Menu.applySupplements(menu, loadSupps(), foodProfile() || {});
         saveJSON(MENU_KEY, menu);
@@ -1937,7 +2024,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
         const ctx = suppContext();
         const totals = Supp.dailyTotals(list, ctx.days);
         const warnings = Supp.checks(list, totals, ctx);
-        const menu = loadJSON(MENU_KEY, null);
+        const menu = getMenu();
         const whenLabel = s => (s.when === 'allenamento' ? 'nei giorni di allenamento' : 'ogni giorno');
         const qtyLabel = s => `${String(s.servings).replace('.', ',')} × ${String(s.qty).replace('.', ',')} ${s.unit === 'pz' ? (s.qty == 1 ? 'pezzo' : 'pezzi') : 'g'}`;
         const body = openSheet('Integratori', `
@@ -2027,7 +2114,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
             saveJSON(SUPP_KEY, all);
             refreshMenuWithSupps();
             openSupplements();
-            if (loadJSON(MENU_KEY, null) && (rec.kcal || rec.p)) showToast('Porzioni del menù ricalcolate');
+            if (getMenu() && (rec.kcal || rec.p)) showToast('Porzioni del menù ricalcolate');
         };
         const del = body.querySelector('.sf-del');
         if (del) del.onclick = () => { const all = loadSupps(); all.splice(index, 1); saveJSON(SUPP_KEY, all); refreshMenuWithSupps(); openSupplements(); };
@@ -2035,6 +2122,49 @@ Stacchi 5x3 rec 3 min (usa cintura)
     }
 
     $('foodBtn').onclick = () => { closeSidebar(); openFood(); };
+
+    // --- PRIVACY E CANCELLAZIONE DEI DATI ---
+    function openPrivacy() {
+        const body = openSheet('Privacy e dati', `
+            <div class="space-y-4 text-sm text-gray-300 leading-relaxed">
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-mobile-screen text-gym-gold mr-1"></i> I tuoi dati restano sul tuo telefono</p>
+                <p>Schede, pesi, allenamenti, peso corporeo, età, allergie, menù, integratori, foto e video sono salvati solo nella memoria di questo browser. GymApp non ha account, server o database: nessuno (nemmeno chi ha creato l'app) può vederli.</p></div>
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-eye-slash text-gym-gold mr-1"></i> Niente pubblicità né tracciamento</p>
+                <p>Nessun cookie di profilazione, nessuna statistica, nessun servizio di terze parti caricato in automatico. Caratteri, icone e librerie sono dentro l'app.</p></div>
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-arrow-up-right-from-square text-gym-gold mr-1"></i> Quando esci dall'app</p>
+                <p>Solo se lo tocchi tu: i video e la ricerca su <b>YouTube</b> e i pulsanti <b>PayPal</b> e <b>Revolut</b> aprono quei servizi, che hanno le loro regole sulla privacy. L'app non invia loro i tuoi dati.</p></div>
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-server text-gym-gold mr-1"></i> Dove è pubblicata</p>
+                <p>L'app è ospitata su GitHub Pages: come ogni sito, GitHub registra dati tecnici delle visite (ad esempio l'indirizzo IP) per sicurezza e funzionamento. I dati che inserisci nell'app non passano da lì.</p></div>
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-shield-halved text-gym-gold mr-1"></i> Backup</p>
+                <p>Il file di backup contiene i tuoi dati: proteggilo con una password e non condividerlo con sconosciuti. Ripristina solo backup fatti da te.</p></div>
+                <div><p class="font-bold text-white mb-1"><i class="fas fa-user-doctor text-gym-gold mr-1"></i> Salute</p>
+                <p>Schede, menù e avvisi sugli integratori sono indicazioni generali, non mediche.</p></div>
+            </div>
+            <div class="mt-6 rounded-xl border border-red-500 border-opacity-50 p-4">
+                <p class="text-sm font-bold text-red-400 mb-1"><i class="fas fa-trash mr-1"></i> Cancella tutti i miei dati</p>
+                <p class="text-xs text-gray-400 mb-3">Elimina da questo telefono schede, storico, menù, integratori, foto e video. Non si può annullare: se vuoi conservarli, salva prima un backup dalla pagina Progressi.</p>
+                <button type="button" class="pv-delete w-full px-4 py-3 rounded-xl bg-red-500 bg-opacity-20 border border-red-500 text-red-300 text-sm font-bold">Cancella tutto</button>
+            </div>`);
+        body.querySelector('.pv-delete').onclick = deleteAllData;
+    }
+
+    async function deleteAllData() {
+        if (!confirm('Cancello DAVVERO tutti i tuoi dati di GymApp da questo telefono? Non si può annullare.')) return;
+        try {
+            Object.keys(localStorage).filter(k => k.startsWith('gym_')).forEach(k => localStorage.removeItem(k));
+            objectUrls.forEach(u => URL.revokeObjectURL(u));
+            await new Promise(resolve => {
+                try {
+                    const req = indexedDB.deleteDatabase('gymai-media');
+                    req.onsuccess = req.onerror = req.onblocked = () => resolve();
+                } catch (e) { resolve(); }
+            });
+            if (window.caches) { const keys = await caches.keys(); await Promise.all(keys.map(k => caches.delete(k))); }
+            if (navigator.serviceWorker) { const regs = await navigator.serviceWorker.getRegistrations(); await Promise.all(regs.map(r => r.unregister())); }
+        } catch (e) { console.warn(e); }
+        localStorage.setItem('gym_onboarded', '1');
+        location.reload();
+    }
 
     // --- GUIDA INIZIALE ---
     const GUIDE = [
@@ -2149,7 +2279,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
     document.querySelectorAll('.app-credits').forEach(el => {
         el.innerHTML = `<p>© ${escapeHtml(years)} ${escapeHtml(self.APP_COPYRIGHT_OWNER || 'GymApp')}. Tutti i diritti riservati.</p>`
             + (APP_VERSION ? `<p class="mt-1">Versione ${escapeHtml(APP_VERSION)}</p>` : '')
-            + `<p class="mt-1"><button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
+            + `<p class="mt-1"><button type="button" class="privacy-open underline text-gray-600 hover:text-gym-gold">Privacy</button> · <button type="button" class="repair-open underline text-gray-600 hover:text-gym-gold">Problemi? Ripara l'app</button></p>`
             + `<button type="button" class="support-open mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-full border border-gym-gold border-opacity-50 text-gym-gold font-bold text-xs hover:bg-gym-gold hover:text-black transition"><span aria-hidden="true">☕</span> Offrimi un caffè o una pizza <span aria-hidden="true">🍕</span></button>`;
     });
 
@@ -2171,6 +2301,7 @@ Stacchi 5x3 rec 3 min (usa cintura)
 
     document.addEventListener('click', e => {
         if (e.target.closest('.support-open')) { closeSidebar(); show(supportModal); }
+        if (e.target.closest('.privacy-open')) { closeSidebar(); openPrivacy(); }
         if (e.target.closest('.repair-open') && window.__gymRepair) {
             if (confirm("Ripristino la memoria offline dell'app. Schede, progressi e i tuoi video restano salvati. Continuo?")) window.__gymRepair();
         }

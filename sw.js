@@ -16,6 +16,7 @@ const APP_SHELL = [
     'icons/maskable-512.png',
     'index.html',
     'js/app.js',
+    'js/repair.js',
     'js/exercise-data.js',
     'js/exercise-library.js',
     'js/generator.js',
